@@ -1,0 +1,8 @@
+{
+  "window.title": "${dirty}${activeEditorShort} — ${rootName} (Learning Mode)",
+  "claude.experimental.enableWorkspaceContext": true,
+  "chatgpt.enableWorkspaceContext": true,
+  "copilot-chat.experimental.allowReadingWorkspace": true,
+  "editor.wordWrap": "on",
+  "markdown.preview.breaks": true
+}

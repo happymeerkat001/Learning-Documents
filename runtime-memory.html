@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Runtime Memory</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;400;700&family=Fraunces:ital,wght@0,600;0,800;1,400&display=swap');
+
+  :root {
+    --bg: #0c0c10;
+    --surface: #13131a;
+    --stack: #5bc8af;
+    --heap: #e07b6a;
+    --ref: #e8c547;
+    --dim: #44445a;
+    --text: #d0ccc0;
+    --border: rgba(255,255,255,0.06);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Martian Mono', monospace;
+    padding: 40px 20px 80px;
+    min-height: 100vh;
+  }
+
+  .page { max-width: 1100px; margin: 0 auto; }
+
+  /* Header */
+  .header {
+    margin-bottom: 48px;
+    padding-left: 18px;
+    border-left: 3px solid var(--stack);
+  }
+  .eyebrow {
+    font-size: 9px; letter-spacing: 0.25em;
+    text-transform: uppercase; color: var(--dim); margin-bottom: 8px;
+  }
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(24px, 3.5vw, 42px);
+    font-weight: 800; color: #f0ece0; line-height: 1.1; margin-bottom: 10px;
+  }
+  .sub { font-size: 10px; color: var(--dim); line-height: 1.9; max-width: 560px; }
+
+  /* Step selector */
+  .steps {
+    display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 36px;
+  }
+  .step-btn {
+    font-family: 'Martian Mono', monospace;
+    font-size: 9px; letter-spacing: 0.15em;
+    text-transform: uppercase; padding: 7px 14px;
+    border: 1px solid var(--border); border-radius: 2px;
+    background: var(--surface); color: var(--dim);
+    cursor: pointer; transition: all 0.2s;
+  }
+  .step-btn:hover { border-color: #555; color: var(--text); }
+  .step-btn.active { border-color: var(--stack); color: var(--stack); background: rgba(91,200,175,0.08); }
+
+  /* Main layout */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  @media (max-width: 700px) {
+    .main { grid-template-columns: 1fr; }
+  }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .panel-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .panel-title {
+    font-family: 'Fraunces', serif;
+    font-size: 14px; font-weight: 700;
+  }
+  .panel-desc { font-size: 8px; color: var(--dim); margin-left: auto; letter-spacing: 0.1em; text-align: right; line-height: 1.5; }
+
+  /* Code panel */
+  .code-body { padding: 16px; }
+  pre {
+    font-family: 'Martian Mono', monospace;
+    font-size: 10px; line-height: 1.9;
+    white-space: pre; overflow-x: auto;
+  }
+  .hl { transition: background 0.3s; border-radius: 2px; padding: 1px 3px; }
+  .hl-stack { background: rgba(91,200,175,0.15); color: var(--stack); }
+  .hl-heap  { background: rgba(224,123,106,0.15); color: var(--heap); }
+  .hl-ref   { background: rgba(232,197,71,0.15);  color: var(--ref); }
+  .hl-dim   { color: var(--dim); }
+  .kw { color: #9b8cff; }
+  .fn { color: #a8d8a8; }
+  .str { color: #c8b888; }
+  .num { color: #b8c8e8; }
+  .comment { color: var(--dim); }
+
+  /* Memory panels */
+  .mem-body { padding: 14px 16px; min-height: 280px; }
+
+  .mem-row {
+    display: flex; align-items: center;
+    gap: 10px; margin-bottom: 10px;
+    opacity: 0.2; transition: opacity 0.4s, transform 0.3s;
+    transform: translateX(-4px);
+  }
+  .mem-row.visible { opacity: 1; transform: translateX(0); }
+  .mem-row.fading { opacity: 0.2; transform: translateX(4px); }
+
+  .mem-addr {
+    font-size: 8px; color: var(--dim);
+    min-width: 52px; letter-spacing: 0.05em;
+  }
+  .mem-cell {
+    flex: 1; border: 1px solid;
+    border-radius: 2px; padding: 7px 10px;
+    font-size: 10px; line-height: 1.4;
+  }
+  .mem-cell.stack-cell { border-color: rgba(91,200,175,0.3); background: rgba(91,200,175,0.05); }
+  .mem-cell.heap-cell  { border-color: rgba(224,123,106,0.3); background: rgba(224,123,106,0.05); }
+
+  .mem-name { font-weight: 700; font-size: 9px; letter-spacing: 0.08em; margin-bottom: 3px; }
+  .mem-val  { font-size: 10px; }
+  .mem-val.is-ref { color: var(--ref); }
+
+  /* Arrow between panels */
+  .ref-arrow {
+    display: none;
+    font-size: 9px; color: var(--ref);
+    text-align: center; padding: 4px 0;
+    letter-spacing: 0.1em;
+  }
+  .ref-arrow.visible { display: block; }
+
+  /* Explanation */
+  .explanation {
+    margin-top: 20px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 16px 20px;
+    background: var(--surface);
+    font-size: 10px; line-height: 2; color: var(--dim);
+  }
+  .explanation strong { color: var(--text); font-weight: 700; }
+  .s { color: var(--stack); font-weight: 700; }
+  .h { color: var(--heap); font-weight: 700; }
+  .r { color: var(--ref); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="header">
+    <div class="eyebrow">Runtime Memory — Stack &amp; Heap</div>
+    <h1>Where does it live?</h1>
+    <p class="sub">Step through the code to see exactly what goes on the stack, what goes on the heap, and what a reference actually is.</p>
+  </div>
+
+  <!-- Step buttons -->
+  <div class="steps">
+    <button class="step-btn active" onclick="setStep(0)">Start</button>
+    <button class="step-btn" onclick="setStep(1)">Step 1 — const name</button>
+    <button class="step-btn" onclick="setStep(2)">Step 2 — const age</button>
+    <button class="step-btn" onclick="setStep(3)">Step 3 — const user = {}</button>
+    <button class="step-btn" onclick="setStep(4)">Step 4 — const ref = user</button>
+    <button class="step-btn" onclick="setStep(5)">Step 5 — fn returns</button>
+  </div>
+
+  <div class="main">
+
+    <!-- CODE -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-dot" style="background:#555"></div>
+        <div class="panel-title" style="color:#d0ccc0">Code</div>
+        <div class="panel-desc">what you wrote</div>
+      </div>
+      <div class="code-body">
+        <pre id="code-display">
+<span class="kw">function</span> <span class="fn">loadUser</span>(id) {
+
+  <span id="c1" class="hl"><span class="kw">const</span> name = <span class="str">"Ang"</span></span>
+
+  <span id="c2" class="hl"><span class="kw">const</span> age  = <span class="num">32</span></span>
+
+  <span id="c3" class="hl"><span class="kw">const</span> user = {
+    name: name,
+    age:  age,
+    role: <span class="str">"admin"</span>
+  }</span>
+
+  <span id="c4" class="hl"><span class="kw">const</span> ref  = user</span>
+
+  <span class="comment">// function ends ↓</span>
+  <span id="c5" class="hl"><span class="kw">return</span> user</span>
+
+}</pre>
+      </div>
+    </div>
+
+    <!-- STACK -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-dot" style="background:var(--stack)"></div>
+        <div class="panel-title" style="color:var(--stack)">Stack</div>
+        <div class="panel-desc">primitives + references<br>dies when fn ends</div>
+      </div>
+      <div class="mem-body">
+
+        <div class="mem-row" id="s-frame">
+          <div class="mem-addr">frame</div>
+          <div class="mem-cell stack-cell">
+            <div class="mem-name" style="color:var(--stack)">loadUser(id)</div>
+            <div class="mem-val" style="font-size:9px;color:var(--dim)">execution context</div>
+          </div>
+        </div>
+
+        <div class="mem-row" id="s-name">
+          <div class="mem-addr">0x001</div>
+          <div class="mem-cell stack-cell">
+            <div class="mem-name">name</div>
+            <div class="mem-val">"Ang"</div>
+          </div>
+        </div>
+
+        <div class="mem-row" id="s-age">
+          <div class="mem-addr">0x002</div>
+          <div class="mem-cell stack-cell">
+            <div class="mem-name">age</div>
+            <div class="mem-val">32</div>
+          </div>
+        </div>
+
+        <div class="mem-row" id="s-user">
+          <div class="mem-addr">0x003</div>
+          <div class="mem-cell stack-cell">
+            <div class="mem-name">user</div>
+            <div class="mem-val is-ref">→ heap:0xA01</div>
+          </div>
+        </div>
+
+        <div class="mem-row" id="s-ref">
+          <div class="mem-addr">0x004</div>
+          <div class="mem-cell stack-cell">
+            <div class="mem-name">ref</div>
+            <div class="mem-val is-ref">→ heap:0xA01</div>
+          </div>
+        </div>
+
+        <div class="ref-arrow" id="ref-arrow">↓ both point to same heap address</div>
+
+        <div class="mem-row" id="s-gone" style="display:none">
+          <div class="mem-addr"></div>
+          <div class="mem-cell" style="border-color:var(--dim);border-style:dashed;opacity:0.4">
+            <div class="mem-name" style="color:var(--dim)">stack cleared</div>
+            <div class="mem-val" style="color:var(--dim);font-size:9px">fn returned — all locals gone</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- HEAP -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-dot" style="background:var(--heap)"></div>
+        <div class="panel-title" style="color:var(--heap)">Heap</div>
+        <div class="panel-desc">objects + arrays<br>survives until GC</div>
+      </div>
+      <div class="mem-body">
+
+        <div class="mem-row" id="h-user">
+          <div class="mem-addr">0xA01</div>
+          <div class="mem-cell heap-cell">
+            <div class="mem-name">{ user object }</div>
+            <div class="mem-val" style="font-size:9px;line-height:2">
+              name: <span style="color:#c8b888">"Ang"</span><br>
+              age: <span style="color:#b8c8e8">32</span><br>
+              role: <span style="color:#c8b888">"admin"</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mem-row" id="h-persist" style="display:none">
+          <div class="mem-addr">0xA01</div>
+          <div class="mem-cell heap-cell" style="border-color:rgba(232,197,71,0.4)">
+            <div class="mem-name" style="color:var(--ref)">{ user object } ← still here</div>
+            <div class="mem-val" style="font-size:9px;line-height:2;color:var(--dim)">
+              stack is gone but heap survives<br>
+              caller holds the reference now
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Explanation -->
+  <div class="explanation" id="explanation">
+    Click a step above to walk through the code.
+  </div>
+
+</div>
+
+<script>
+const steps = [
+  {
+    code: [],
+    stack: [],
+    heap: [],
+    showRefArrow: false,
+    showGone: false,
+    showPersist: false,
+    text: `Click Step 1 to start walking through the code.`
+  },
+  {
+    code: ['c1'],
+    stack: ['s-frame','s-name'],
+    heap: [],
+    showRefArrow: false,
+    showGone: false,
+    showPersist: false,
+    text: `<strong>const name = "Ang"</strong> — <span class="s">Stack</span>: "Ang" is a primitive (a string). Primitives live directly on the stack at address 0x001. The value IS the thing — no pointer needed. Stack stores it and moves on.`
+  },
+  {
+    code: ['c1','c2'],
+    stack: ['s-frame','s-name','s-age'],
+    heap: [],
+    showRefArrow: false,
+    showGone: false,
+    showPersist: false,
+    text: `<strong>const age = 32</strong> — <span class="s">Stack</span>: 32 is a number, also a primitive. Lives at 0x002 directly on the stack. No heap involved. Primitives (strings, numbers, booleans) always live on the stack.`
+  },
+  {
+    code: ['c1','c2','c3'],
+    stack: ['s-frame','s-name','s-age','s-user'],
+    heap: ['h-user'],
+    showRefArrow: false,
+    showGone: false,
+    showPersist: false,
+    text: `<strong>const user = { name, age, role }</strong> — The object goes on the <span class="h">Heap</span> at address 0xA01. The <span class="s">stack</span> at 0x003 stores a <span class="r">reference</span> (→ heap:0xA01) — just a pointer to where the real object lives. The stack never holds the object itself.`
+  },
+  {
+    code: ['c1','c2','c3','c4'],
+    stack: ['s-frame','s-name','s-age','s-user','s-ref'],
+    heap: ['h-user'],
+    showRefArrow: true,
+    showGone: false,
+    showPersist: false,
+    text: `<strong>const ref = user</strong> — This does NOT copy the object. It copies the <span class="r">reference</span>. Now 0x003 (user) and 0x004 (ref) both point to the same heap address 0xA01. If you do ref.role = "guest", user.role also changes — they're the same object.`
+  },
+  {
+    code: ['c5'],
+    stack: [],
+    heap: ['h-persist'],
+    showRefArrow: false,
+    showGone: true,
+    showPersist: true,
+    text: `<strong>return user / function ends</strong> — The <span class="s">stack frame is wiped</span>. name, age, user, ref — all gone. But the <span class="h">heap object</span> at 0xA01 survives because the caller now holds the reference. The heap lives until nothing points to it anymore (garbage collector cleans it up).`
+  }
+];
+
+function setStep(n) {
+  const s = steps[n];
+
+  // Update buttons
+  document.querySelectorAll('.step-btn').forEach((b,i) => {
+    b.classList.toggle('active', i === n);
+  });
+
+  // Code highlights
+  ['c1','c2','c3','c4','c5'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (s.code.includes(id)) {
+      el.className = 'hl hl-stack';
+    } else {
+      el.className = 'hl hl-dim';
+    }
+  });
+
+  // Stack rows
+  ['s-frame','s-name','s-age','s-user','s-ref'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = 'flex';
+    if (s.stack.includes(id)) {
+      el.classList.add('visible');
+      el.classList.remove('fading');
+    } else {
+      el.classList.remove('visible');
+    }
+  });
+
+  // Gone message
+  const gone = document.getElementById('s-gone');
+  gone.style.display = s.showGone ? 'flex' : 'none';
+  if (s.showGone) {
+    setTimeout(() => gone.classList.add('visible'), 50);
+  } else {
+    gone.classList.remove('visible');
+  }
+
+  // Heap rows
+  const hu = document.getElementById('h-user');
+  const hp = document.getElementById('h-persist');
+  hu.style.display = 'flex';
+  hp.style.display = 'none';
+
+  if (s.showPersist) {
+    hu.style.display = 'none';
+    hp.style.display = 'flex';
+    setTimeout(() => hp.classList.add('visible'), 50);
+  } else if (s.heap.includes('h-user')) {
+    setTimeout(() => hu.classList.add('visible'), 50);
+  } else {
+    hu.classList.remove('visible');
+  }
+
+  // Ref arrow
+  const ra = document.getElementById('ref-arrow');
+  ra.classList.toggle('visible', s.showRefArrow);
+
+  // Explanation
+  document.getElementById('explanation').innerHTML = s.text;
+}
+
+// Init
+setStep(0);
+document.getElementById('s-frame').classList.add('visible');
+</script>
+</body>
+</html>

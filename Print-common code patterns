@@ -1,0 +1,289 @@
+Absolutely — this is a perfect thing to print out. What follows is not a tutorial, it’s a recognition sheet. If you internalize these patterns, reading code becomes pattern-matching instead of line-by-line decoding.
+
+I’ll give you:
+	1.	Common code patterns (what you’ll see over and over)
+	2.	Async intuition (how time actually flows)
+	3.	A one-page printable summary
+	4.	What a top 0.1% reader of code does differently
+	5.	A reframe that permanently changes how you see code
+	6.	A short FAQ
+	7.	3 clarifying questions at the end
+
+⸻
+
+1️⃣ Common Code Patterns (High-Yield)
+
+These are patterns, not syntax.
+When you see them, your brain should say: “Ah, this kind of thing.”
+
+⸻
+
+🔹 Pattern 1: Event → Handler (Wake-Up Pattern)
+
+addEventListener('message', handler)
+
+Meaning (English):
+
+“Nothing happens until something external wakes this code up.”
+
+Key questions to ask:
+	•	What event wakes this code up?
+	•	What data arrives with the event?
+	•	Does this happen once or many times?
+
+Your file example:
+window.addEventListener('message', ...)
+
+⸻
+
+🔹 Pattern 2: Guard + Early Return (Safety Pattern)
+
+if (!condition) return;
+
+Meaning:
+
+“Only proceed if the world is in a valid state.”
+
+Why it exists:
+	•	Prevents errors
+	•	Prevents wasted work
+	•	Makes behavior predictable
+
+Your file example:
+
+if (!autoCapturing) return;
+if (!video || video.paused) return;
+
+
+⸻
+
+🔹 Pattern 3: Self-Scheduling Loop (Timer Loop)
+
+function tick() {
+  doWork();
+  setTimeout(tick, interval);
+}
+
+Meaning:
+
+“Run repeatedly, but only while state allows.”
+
+Important intuition:
+	•	This is not a for loop
+	•	Each run is a separate execution
+	•	State determines whether the loop continues
+
+Your file example:
+checkFrame() scheduling itself
+
+⸻
+
+🔹 Pattern 4: Request → Response (Message Protocol)
+
+postMessage({ type: 'REQUEST' })
+postMessage({ type: 'RESPONSE', data })
+
+Meaning:
+
+“One part of the system asks, another replies.”
+
+Key sign:
+	•	Matching type strings
+	•	No direct function calls
+
+Your file example:
+	•	DTS_SLIDES_STATUS
+	•	DTS_SLIDES_STATUS_RESULT
+
+⸻
+
+🔹 Pattern 5: State Flag (Mode Switch)
+
+let enabled = false;
+enabled = true;
+
+Meaning:
+
+“The system has modes.”
+
+Why this matters:
+	•	Most bugs are mode bugs
+	•	Always ask: who sets this flag, and who reads it?
+
+Your file example:
+autoCapturing
+
+⸻
+
+🔹 Pattern 6: Derived Value (Formatting / Convenience)
+
+const filename = `slide_${count}.png`;
+
+Meaning:
+
+“This value exists only to help downstream work.”
+
+Rule:
+	•	Rarely affects control flow
+	•	Safe to skim on first read
+
+⸻
+
+2️⃣ Async Intuition (This Is the Big One)
+
+Forget async / await syntax for now.
+
+Core Async Truth (print this):
+
+Async means: “This function starts now, but finishes later.”
+
+That’s it.
+
+⸻
+
+Three Ways Code Runs (Memorize)
+
+1. Now
+
+foo();
+
+2. Later (Scheduled)
+
+setTimeout(foo, 1000);
+
+3. When Something Happens
+
+addEventListener('event', foo);
+
+That’s the entire async universe.
+
+⸻
+
+The Most Important Async Rule
+
+JavaScript never runs two pieces of code at the same time.
+It only switches between tasks.
+
+So:
+	•	No true parallel execution
+	•	Just pause → resume → pause
+
+This is why state matters so much.
+
+⸻
+
+Why Async Feels Confusing (but isn’t)
+
+Because time is invisible in code.
+
+This:
+
+setTimeout(foo, 1000);
+bar();
+
+Actually runs as:
+	1.	Schedule foo
+	2.	Run bar
+	3.	Wait
+	4.	Run foo
+
+Async intuition = learning to see the timeline.
+
+⸻
+
+3️⃣ One-Page Printable Summary
+
+How to Read Any File
+
+Step 1 — What wakes this code up?
+	•	Event?
+	•	Timer?
+	•	Immediate execution?
+
+Step 2 — What state controls behavior?
+	•	Flags
+	•	Counters
+	•	External state (DOM, video, etc.)
+
+Step 3 — What keeps it running or stops it?
+	•	Guards
+	•	Returns
+	•	State flips
+
+Step 4 — Who does it talk to?
+	•	Browser APIs
+	•	Messages
+	•	Network
+
+Step 5 — Ignore details unless needed
+	•	Formatting
+	•	Math
+	•	Data shaping
+
+⸻
+
+4️⃣ What a Top 0.1% Code Reader Does
+
+They do not:
+	•	Read line by line
+	•	Understand every function fully
+	•	Track every variable immediately
+
+They do:
+	•	Identify the control spine in 30 seconds
+	•	Spot state transitions first
+	•	Ignore details aggressively
+	•	Ask why this exists before how it works
+
+You’re already moving this way.
+
+⸻
+
+5️⃣ Reframe (this will stick)
+
+Stop thinking:
+
+“I need to understand all of this.”
+
+Start thinking:
+
+“What pattern is this pretending to be?”
+
+Most code is just:
+	•	Event handling
+	•	State machines
+	•	Loops with exits
+	•	Data reporting
+
+Different clothes, same skeleton.
+
+⸻
+
+6️⃣ FAQ (Anticipating You)
+
+Q1: Do I need to memorize APIs?
+No. You need to recognize roles, not names.
+
+Q2: When should I dive into details like hash math?
+Only when debugging or modifying behavior.
+
+Q3: Will async/await break my model?
+No — it’s just cleaner syntax over the same ideas.
+
+⸻
+
+7️⃣ Clarifying Questions (to get you to 95%)
+	1.	Are you mostly reading browser code, Node.js, or mixed?
+	2.	Do you want this turned into a 1-page PDF cheat sheet?
+	3.	Do you want to apply this framework to Claude-generated plans next?
+
+⸻
+
+Final Thought (reframe again)
+
+You don’t need more concepts.
+
+You now need pattern reps.
+
+That’s exactly where senior engineers live.
+
