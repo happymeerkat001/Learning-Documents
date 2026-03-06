@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Async Patterns</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;400;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,800;1,9..144,400&display=swap');
+
+:root {
+  --bg: #080810;
+  --surface: #0e0e18;
+  --surface2: #14141f;
+  --cb: #e8a44a;
+  --pr: #7c6eff;
+  --aw: #4fc3a0;
+  --micro: #c084fc;
+  --macro: #f87171;
+  --imm: #60a5fa;
+  --dim: #3a3a55;
+  --text: #c8c4d8;
+  --border: rgba(255,255,255,0.06);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Martian Mono', monospace;
+  min-height: 100vh;
+  padding: 40px 20px 100px;
+}
+
+.page { max-width: 1060px; margin: 0 auto; }
+
+/* Header */
+.header {
+  margin-bottom: 48px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 20px;
+  align-items: end;
+}
+.header-left { border-left: 3px solid var(--aw); padding-left: 18px; }
+.eyebrow { font-size: 8px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
+h1 { font-family: 'Fraunces', serif; font-size: clamp(22px,3vw,40px); font-weight: 800; color: #f0ece0; line-height: 1.05; }
+.header-right { font-size: 9px; color: var(--dim); line-height: 2; text-align: right; }
+
+/* Tabs */
+.tabs { display: flex; gap: 4px; margin-bottom: 32px; border-bottom: 1px solid var(--border); padding-bottom: 0; }
+.tab {
+  font-family: 'Martian Mono', monospace; font-size: 9px;
+  letter-spacing: 0.15em; text-transform: uppercase;
+  padding: 10px 20px; cursor: pointer;
+  border-bottom: 2px solid transparent;
+  color: var(--dim); transition: all 0.2s;
+  background: none; border-top: none; border-left: none; border-right: none;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--aw); border-bottom-color: var(--aw); }
+
+/* Content sections */
+.section { display: none; }
+.section.active { display: block; }
+
+/* ═══════════════════════════════════
+   TAB 1 — Three Patterns
+═══════════════════════════════════ */
+.patterns-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 32px;
+}
+@media(max-width:720px){ .patterns-grid { grid-template-columns: 1fr; } }
+
+.pattern-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.pc-header {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.pc-era { font-size: 8px; letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 6px; }
+.pc-name { font-family: 'Fraunces', serif; font-size: 18px; font-weight: 800; }
+.pc-tag { font-size: 8px; margin-top: 4px; }
+
+.pc-body { padding: 14px 16px; }
+
+.pc-code {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 12px 14px;
+  font-size: 9.5px; line-height: 2;
+  margin-bottom: 12px;
+  white-space: pre;
+  overflow-x: auto;
+}
+.kw { color: #9b8cff; }
+.fn { color: #86efac; }
+.str { color: #fcd34d; }
+.cm { color: var(--dim); }
+.cb-c { color: var(--cb); }
+.pr-c { color: var(--pr); }
+.aw-c { color: var(--aw); }
+
+.pc-pros, .pc-cons {
+  font-size: 9px; line-height: 2; margin-bottom: 8px;
+}
+.pro { color: #86efac; }
+.con { color: #f87171; }
+.label { color: var(--dim); font-size: 8px; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 4px; }
+
+/* Timeline comparison */
+.timeline-section { margin-bottom: 32px; }
+.tl-title { font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); margin-bottom: 16px; }
+
+.tl-row {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.tl-label { font-size: 9px; text-align: right; }
+.tl-bar-wrap { position: relative; height: 32px; }
+.tl-bar {
+  position: absolute; top: 4px;
+  height: 24px; border-radius: 2px;
+  display: flex; align-items: center;
+  padding: 0 10px; font-size: 8px;
+  letter-spacing: 0.1em; white-space: nowrap;
+  transition: all 0.4s;
+}
+.tl-tick {
+  position: absolute; top: 0;
+  width: 1px; height: 32px;
+  background: var(--border);
+}
+
+/* ═══════════════════════════════════
+   TAB 2 — Event Loop
+═══════════════════════════════════ */
+.loop-wrap {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 24px;
+  align-items: start;
+}
+@media(max-width:720px){ .loop-wrap { grid-template-columns: 1fr; } }
+
+.loop-svg-wrap { width: 100%; }
+
+.queue-panels { display: flex; flex-direction: column; gap: 12px; }
+
+.q-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.q-header {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 8px;
+  font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.q-dot { width: 8px; height: 8px; border-radius: 50%; }
+.q-items { padding: 10px 14px; min-height: 50px; }
+.q-item {
+  font-size: 9px; padding: 4px 8px; margin-bottom: 4px;
+  border-radius: 2px; border: 1px solid;
+  opacity: 0; transform: translateX(-8px);
+  transition: all 0.3s;
+}
+.q-item.visible { opacity: 1; transform: translateX(0); }
+.q-item.done { opacity: 0.3; text-decoration: line-through; }
+
+.loop-controls { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+.lc-btn {
+  font-family: 'Martian Mono', monospace; font-size: 9px;
+  letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 8px 16px; border-radius: 2px; cursor: pointer;
+  border: 1px solid; transition: all 0.2s;
+}
+.lc-run { border-color: var(--aw); background: var(--aw); color: #000; }
+.lc-run:hover { opacity: 0.85; }
+.lc-reset { border-color: var(--dim); background: transparent; color: var(--dim); }
+.lc-reset:hover { border-color: var(--text); color: var(--text); }
+
+.loop-log {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 12px 16px;
+  font-size: 9px; line-height: 2;
+  min-height: 60px;
+  margin-top: 16px;
+  color: var(--dim);
+}
+.log-line { margin-bottom: 2px; }
+.log-imm { color: var(--imm); }
+.log-micro { color: var(--micro); }
+.log-macro { color: var(--macro); }
+
+/* ═══════════════════════════════════
+   TAB 3 — Why async/await won
+═══════════════════════════════════ */
+.evolution { }
+.evo-step {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 16px;
+  margin-bottom: 32px;
+  align-items: start;
+}
+.evo-num {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Fraunces', serif; font-size: 14px; font-weight: 800;
+  flex-shrink: 0; margin-top: 2px;
+}
+.evo-content { }
+.evo-title { font-family: 'Fraunces', serif; font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+.evo-sub { font-size: 9px; color: var(--dim); line-height: 2; margin-bottom: 10px; }
+.evo-code {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 14px 16px;
+  font-size: 9.5px; line-height: 2;
+  white-space: pre; overflow-x: auto;
+  margin-bottom: 8px;
+}
+.evo-problem {
+  padding: 8px 12px;
+  border-left: 2px solid;
+  font-size: 9px; line-height: 1.8;
+  border-radius: 0 2px 2px 0;
+  margin-top: 8px;
+}
+
+/* ═══════════════════════════════════
+   TAB 4 — Quiz
+═══════════════════════════════════ */
+.quiz-grid { display: flex; flex-direction: column; gap: 20px; }
+.quiz-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.qc-header { padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: 8px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+.qc-code { padding: 14px 16px; font-size: 9.5px; line-height: 2; white-space: pre; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.qc-options { padding: 14px 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+.qc-opt {
+  font-family: 'Martian Mono', monospace; font-size: 9px;
+  letter-spacing: 0.1em; padding: 6px 14px;
+  border: 1px solid var(--border); border-radius: 2px;
+  background: var(--surface2); color: var(--dim);
+  cursor: pointer; transition: all 0.2s;
+}
+.qc-opt:hover { border-color: #555; color: var(--text); }
+.qc-opt.correct { border-color: var(--aw); background: rgba(79,195,160,0.1); color: var(--aw); }
+.qc-opt.wrong { border-color: var(--macro); background: rgba(248,113,113,0.1); color: var(--macro); }
+.qc-explain {
+  padding: 10px 16px 14px;
+  font-size: 9px; line-height: 2; color: var(--dim);
+  border-top: 1px solid var(--border);
+  display: none;
+}
+.qc-explain.visible { display: block; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<div class="header">
+  <div class="header-left">
+    <div class="eyebrow">Async Patterns — Visual Reference</div>
+    <h1>Callbacks → Promises<br>→ async/await</h1>
+  </div>
+  <div class="header-right">
+    JS engine<br>Event loop<br>Three queues
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="showTab('patterns')">Three Patterns</button>
+  <button class="tab" onclick="showTab('loop')">Event Loop Live</button>
+  <button class="tab" onclick="showTab('evolution')">Why async won</button>
+  <button class="tab" onclick="showTab('quiz')">Quiz</button>
+</div>
+
+<!-- ═══ TAB 1: Three Patterns ═══ -->
+<div class="section active" id="tab-patterns">
+
+  <div class="patterns-grid">
+
+    <!-- CALLBACK -->
+    <div class="pattern-card">
+      <div class="pc-header">
+        <div class="pc-era" style="color:var(--cb)">Era 1 — 2009</div>
+        <div class="pc-name" style="color:var(--cb)">Callback</div>
+        <div class="pc-tag" style="color:var(--dim)">function passed as last param</div>
+      </div>
+      <div class="pc-body">
+        <div class="pc-code"><span class="fn">getUser</span>(id, <span class="cb-c">function</span>(err, user) {
+  <span class="kw">if</span> (err) <span class="kw">return</span> handleErr(err)
+  <span class="fn">getOrders</span>(user.id, <span class="cb-c">function</span>(err, orders) {
+    <span class="kw">if</span> (err) <span class="kw">return</span> handleErr(err)
+    <span class="fn">getItem</span>(orders[0], <span class="cb-c">function</span>(err, item) {
+      <span class="cm">// callback hell ↑</span>
+      console.<span class="fn">log</span>(item)
+    })
+  })
+})</div>
+        <div class="label">fires in</div>
+        <div class="pc-pros" style="margin-bottom:6px">
+          <span style="color:var(--macro)">■</span> <span style="color:var(--dim)">MACRO queue — OS fires it</span>
+        </div>
+        <div class="label">problems</div>
+        <div class="pc-cons">
+          <div><span class="con">✗</span> Nested = hard to read</div>
+          <div><span class="con">✗</span> Error handling repeated everywhere</div>
+          <div><span class="con">✗</span> Can't use return or try/catch</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PROMISE -->
+    <div class="pattern-card">
+      <div class="pc-header">
+        <div class="pc-era" style="color:var(--pr)">Era 2 — 2015</div>
+        <div class="pc-name" style="color:var(--pr)">Promise</div>
+        <div class="pc-tag" style="color:var(--dim)">IOU object — resolve or reject</div>
+      </div>
+      <div class="pc-body">
+        <div class="pc-code"><span class="fn">getUser</span>(id)
+  .<span class="pr-c">then</span>(user => <span class="fn">getOrders</span>(user.id))
+  .<span class="pr-c">then</span>(orders => <span class="fn">getItem</span>(orders[0]))
+  .<span class="pr-c">then</span>(item => console.<span class="fn">log</span>(item))
+  .<span class="pr-c">catch</span>(err => <span class="fn">handleErr</span>(err))
+
+<span class="cm">// one .catch handles ALL errors ↑</span>
+<span class="cm">// flat chain, not nested ↑</span></div>
+        <div class="label">fires in</div>
+        <div class="pc-pros" style="margin-bottom:6px">
+          <span style="color:var(--micro)">■</span> <span style="color:var(--dim)">MICRO queue — JS engine handles</span>
+        </div>
+        <div class="label">better than callbacks</div>
+        <div class="pc-cons">
+          <div><span class="pro">✓</span> Flat — not nested</div>
+          <div><span class="pro">✓</span> One .catch for all errors</div>
+          <div><span class="con">✗</span> Still hard to debug</div>
+          <div><span class="con">✗</span> .then chains feel unnatural</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ASYNC/AWAIT -->
+    <div class="pattern-card">
+      <div class="pc-header">
+        <div class="pc-era" style="color:var(--aw)">Era 3 — 2017</div>
+        <div class="pc-name" style="color:var(--aw)">async / await</div>
+        <div class="pc-tag" style="color:var(--dim)">reads like sync, runs async</div>
+      </div>
+      <div class="pc-body">
+        <div class="pc-code"><span class="kw">async function</span> <span class="fn">loadData</span>(id) {
+  <span class="kw">try</span> {
+    <span class="kw">const</span> user   = <span class="aw-c">await</span> <span class="fn">getUser</span>(id)
+    <span class="kw">const</span> orders = <span class="aw-c">await</span> <span class="fn">getOrders</span>(user.id)
+    <span class="kw">const</span> item   = <span class="aw-c">await</span> <span class="fn">getItem</span>(orders[0])
+    <span class="kw">return</span> item
+  } <span class="kw">catch</span> (err) {
+    <span class="fn">handleErr</span>(err)
+  }
+}</div>
+        <div class="label">fires in</div>
+        <div class="pc-pros" style="margin-bottom:6px">
+          <span style="color:var(--micro)">■</span> <span style="color:var(--dim)">MICRO queue — same as Promise</span>
+        </div>
+        <div class="label">wins because</div>
+        <div class="pc-cons">
+          <div><span class="pro">✓</span> Reads top to bottom like sync</div>
+          <div><span class="pro">✓</span> try/catch works normally</div>
+          <div><span class="pro">✓</span> Easy to debug — stack traces clear</div>
+          <div><span class="pro">✓</span> Variables usable on next line</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KEY INSIGHT -->
+  <div style="background:var(--surface);border:1px solid rgba(79,195,160,0.2);border-radius:4px;padding:18px 22px;font-size:10px;line-height:2;color:var(--dim)">
+    <span style="color:var(--aw);font-weight:700">The one insight:</span>
+    async/await is not a new mechanism — it's the same Promise/micro queue underneath.
+    The compiler rewrites <span style="color:var(--aw)">await</span> into <span style="color:var(--pr)">.then()</span> automatically.
+    You get Promise behavior with sync-looking code. That's the only difference.
+    <br><br>
+    <span style="color:var(--cb)">callback</span> → OS queue (macro) → unpredictable timing, nested hell<br>
+    <span style="color:var(--pr)">.then()</span>   → JS engine queue (micro) → flat but awkward syntax<br>
+    <span style="color:var(--aw)">await</span>    → JS engine queue (micro) → flat AND readable
+  </div>
+
+</div>
+
+<!-- ═══ TAB 2: Event Loop ═══ -->
+<div class="section" id="tab-loop">
+
+  <div class="loop-controls">
+    <button class="lc-btn lc-run" onclick="runDemo()">▶ Run demo</button>
+    <button class="lc-btn lc-reset" onclick="resetDemo()">↺ Reset</button>
+  </div>
+
+  <div style="background:var(--surface2);border:1px solid var(--border);border-radius:3px;padding:14px 16px;margin-bottom:20px;font-size:9.5px;line-height:2;white-space:pre;overflow-x:auto"><span class="cm">// This code runs. Watch what fires when:</span>
+
+console.<span class="fn">log</span>(<span class="str">"A"</span>)                           <span class="cm">← immediate</span>
+
+<span class="fn">setTimeout</span>(() => console.<span class="fn">log</span>(<span class="str">"B"</span>), 0)   <span class="cm">← macro (even with 0ms!)</span>
+
+<span class="kw">new</span> <span class="pr-c">Promise</span>(resolve => {
+  console.<span class="fn">log</span>(<span class="str">"C"</span>)                        <span class="cm">← immediate (inside Promise constructor)</span>
+  resolve()
+}).<span class="pr-c">then</span>(() => console.<span class="fn">log</span>(<span class="str">"D"</span>))          <span class="cm">← micro</span>
+
+console.<span class="fn">log</span>(<span class="str">"E"</span>)                           <span class="cm">← immediate</span>
+
+<span class="cm">// Output order: A → C → E → D → B</span></div>
+
+  <div class="loop-wrap">
+    <div>
+      <!-- Queue visualization -->
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
+
+        <div class="q-panel">
+          <div class="q-header">
+            <div class="q-dot" style="background:var(--imm)"></div>
+            <span style="color:var(--imm)">Call Stack</span>
+          </div>
+          <div class="q-items" id="q-imm">
+            <div style="font-size:8px;color:var(--dim)">sync code runs here</div>
+          </div>
+        </div>
+
+        <div class="q-panel">
+          <div class="q-header">
+            <div class="q-dot" style="background:var(--micro)"></div>
+            <span style="color:var(--micro)">Microtask</span>
+          </div>
+          <div class="q-items" id="q-micro">
+            <div style="font-size:8px;color:var(--dim)">.then / await / Promise</div>
+          </div>
+        </div>
+
+        <div class="q-panel">
+          <div class="q-header">
+            <div class="q-dot" style="background:var(--macro)"></div>
+            <span style="color:var(--macro)">Macrotask</span>
+          </div>
+          <div class="q-items" id="q-macro">
+            <div style="font-size:8px;color:var(--dim)">setTimeout / OS callbacks</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Output log -->
+      <div style="font-size:8px;letter-spacing:0.15em;text-transform:uppercase;color:var(--dim);margin-bottom:8px">Output — fires in this order:</div>
+      <div class="loop-log" id="loop-log">
+        <span style="color:var(--dim)">Click "Run demo" to see the order</span>
+      </div>
+
+      <!-- Rule box -->
+      <div style="margin-top:16px;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:3px;font-size:9px;line-height:2.2;color:var(--dim)">
+        <span style="color:var(--text);font-weight:700">The engine's rule every cycle:</span><br>
+        <span style="color:var(--imm)">① Run ALL sync code</span> until call stack empty<br>
+        <span style="color:var(--micro)">② Run ALL microtasks</span> until that queue empty<br>
+        <span style="color:var(--macro)">③ Run ONE macrotask</span> then go back to ①<br><br>
+        This is why setTimeout(fn, 0) still fires AFTER .then() —<br>
+        micro always clears before macro gets a turn.
+      </div>
+    </div>
+
+    <div class="queue-panels">
+      <div style="font-size:8px;letter-spacing:0.2em;text-transform:uppercase;color:var(--dim);margin-bottom:4px">What goes where</div>
+
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:14px 16px;font-size:9px;line-height:2.2">
+        <div style="color:var(--imm);font-weight:700;margin-bottom:4px">Immediate (call stack)</div>
+        <div style="color:var(--dim)">const x = fn()<br>pure functions<br>Promise constructor body<br>early return<br>fs.readFileSync</div>
+      </div>
+
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:14px 16px;font-size:9px;line-height:2.2">
+        <div style="color:var(--micro);font-weight:700;margin-bottom:4px">Microtask queue (JS engine)</div>
+        <div style="color:var(--dim)">await resumes<br>.then() callbacks<br>Promise.resolve()<br>new Promise resolve<br>.catch() .finally()</div>
+      </div>
+
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:14px 16px;font-size:9px;line-height:2.2">
+        <div style="color:var(--macro);font-weight:700;margin-bottom:4px">Macrotask queue (OS)</div>
+        <div style="color:var(--dim)">setTimeout callbacks<br>setInterval callbacks<br>fs.readFile callbacks<br>cron jobs<br>queue workers</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TAB 3: Evolution ═══ -->
+<div class="section" id="tab-evolution">
+<div class="evolution">
+
+  <div class="evo-step">
+    <div class="evo-num" style="background:rgba(232,164,74,0.15);color:var(--cb)">1</div>
+    <div class="evo-content">
+      <div class="evo-title" style="color:var(--cb)">The Problem: JS is single-threaded</div>
+      <div class="evo-sub">JS can only do one thing at a time. If you call a database and WAIT for it, nothing else can run — the browser freezes, the server can't handle other requests. So async was invented: start the operation, move on, handle the result LATER via a callback.</div>
+      <div class="evo-code"><span class="cm">// WITHOUT async — this would freeze everything</span>
+<span class="kw">const</span> user = db.<span class="fn">querySync</span>(id)    <span class="cm">// blocks for 200ms</span>
+<span class="cm">// nothing else can run during those 200ms
+// server can't respond to other requests
+// browser can't animate or respond to clicks</span></div>
+    </div>
+  </div>
+
+  <div class="evo-step">
+    <div class="evo-num" style="background:rgba(232,164,74,0.15);color:var(--cb)">2</div>
+    <div class="evo-content">
+      <div class="evo-title" style="color:var(--cb)">Callbacks — the first solution</div>
+      <div class="evo-sub">"Don't wait for the answer. Give me a function to call when it's ready." The callback is passed as the last param. When the OS finishes the operation, it fires the callback into the macro queue.</div>
+      <div class="evo-code">db.<span class="fn">query</span>(id, <span class="cb-c">function</span>(err, user) {
+  <span class="cm">// fires in MACRO queue when DB responds</span>
+  <span class="cm">// JS engine was free the whole time</span>
+  console.<span class="fn">log</span>(user)
+})</div>
+      <div class="evo-problem" style="border-color:var(--macro);background:rgba(248,113,113,0.05);color:#f87171">
+        Problem: what if you need the result of one callback to make the NEXT call?<br>
+        You must nest. Each level of dependency adds one level of nesting.<br>
+        Three chained calls = "callback hell" — deeply nested, unreadable.
+      </div>
+    </div>
+  </div>
+
+  <div class="evo-step">
+    <div class="evo-num" style="background:rgba(124,110,255,0.15);color:var(--pr)">3</div>
+    <div class="evo-content">
+      <div class="evo-title" style="color:var(--pr)">Promises — the IOU object</div>
+      <div class="evo-sub">Instead of passing a callback, the function returns a Promise object immediately. The Promise is the IOU — it says "I don't have the value yet, but I promise to deliver it." You chain .then() to handle it when it arrives. Now it's flat instead of nested.</div>
+      <div class="evo-code"><span class="kw">const</span> promise = db.<span class="fn">query</span>(id)
+<span class="cm">// promise is returned IMMEDIATELY — it's just an object</span>
+<span class="cm">// db hasn't responded yet — the IOU is pending</span>
+
+promise.<span class="pr-c">then</span>(user => {
+  <span class="cm">// fires in MICRO queue when Promise resolves</span>
+  <span class="cm">// flat — not nested inside the db.query call</span>
+  <span class="kw">return</span> db.<span class="fn">getOrders</span>(user.id)   <span class="cm">// returns another Promise</span>
+}).<span class="pr-c">then</span>(orders => {
+  console.<span class="fn">log</span>(orders)            <span class="cm">// chains naturally</span>
+}).<span class="pr-c">catch</span>(err => {
+  <span class="fn">handleErr</span>(err)                 <span class="cm">// one handler for all errors</span>
+})</div>
+      <div class="evo-problem" style="border-color:var(--pr);background:rgba(124,110,255,0.05);color:#9b8cff">
+        Better than callbacks — but .then() syntax is unnatural.<br>
+        You can't use a variable from .then() in the next .then() without nesting again.<br>
+        Stack traces in errors are hard to read.
+      </div>
+    </div>
+  </div>
+
+  <div class="evo-step">
+    <div class="evo-num" style="background:rgba(79,195,160,0.15);color:var(--aw)">4</div>
+    <div class="evo-content">
+      <div class="evo-title" style="color:var(--aw)">async/await — syntactic sugar over Promises</div>
+      <div class="evo-sub">async/await doesn't change the engine at all. It's the SAME micro queue, the SAME Promise objects. The compiler just rewrites your await into .then() before running it. You write sync-looking code, engine runs it async.</div>
+      <div class="evo-code"><span class="kw">async function</span> <span class="fn">loadData</span>(id) {
+  <span class="kw">const</span> user   = <span class="aw-c">await</span> db.<span class="fn">query</span>(id)
+  <span class="cm">// compiler turns this into: .then(user => {</span>
+  <span class="kw">const</span> orders = <span class="aw-c">await</span> db.<span class="fn">getOrders</span>(user.id)
+  <span class="cm">// user is available here — no nested scope needed</span>
+  <span class="kw">return</span> orders
+}
+
+<span class="cm">// What the compiler actually produces:</span>
+<span class="kw">function</span> <span class="fn">loadData</span>(id) {
+  <span class="kw">return</span> db.<span class="fn">query</span>(id)
+    .<span class="pr-c">then</span>(user => db.<span class="fn">getOrders</span>(user.id))
+    .<span class="pr-c">then</span>(orders => orders)
+}</div>
+      <div class="evo-problem" style="border-color:var(--aw);background:rgba(79,195,160,0.05);color:#4fc3a0">
+        Same micro queue timing as Promises.<br>
+        Reads like synchronous code — top to bottom, one variable per line.<br>
+        try/catch works exactly as expected.<br>
+        This is why async/await is the default choice in modern code.
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- ═══ TAB 4: Quiz ═══ -->
+<div class="section" id="tab-quiz">
+<div class="quiz-grid">
+
+  <div class="quiz-card">
+    <div class="qc-header">Quiz A — what queue?</div>
+    <div class="qc-code"><span class="fn">setTimeout</span>(() => console.<span class="fn">log</span>(<span class="str">"hi"</span>), <span style="color:#b8c8e8">0</span>)</div>
+    <div class="qc-options">
+      <button class="qc-opt" onclick="answer(this,'wrong','A')">Immediate</button>
+      <button class="qc-opt" onclick="answer(this,'wrong','A')">Micro</button>
+      <button class="qc-opt" onclick="answer(this,'correct','A')">Macro</button>
+    </div>
+    <div class="qc-explain" id="explain-A">Even with 0ms, setTimeout goes through the OS timer — always macro. Micro clears first, so this fires AFTER any pending .then() callbacks.</div>
+  </div>
+
+  <div class="quiz-card">
+    <div class="qc-header">Quiz B — what fires first?</div>
+    <div class="qc-code">console.<span class="fn">log</span>(<span class="str">"1"</span>)
+<span class="pr-c">Promise</span>.<span class="fn">resolve</span>().<span class="pr-c">then</span>(() => console.<span class="fn">log</span>(<span class="str">"2"</span>))
+console.<span class="fn">log</span>(<span class="str">"3"</span>)</div>
+    <div class="qc-options">
+      <button class="qc-opt" onclick="answer(this,'correct','B')">1 → 3 → 2</button>
+      <button class="qc-opt" onclick="answer(this,'wrong','B')">1 → 2 → 3</button>
+      <button class="qc-opt" onclick="answer(this,'wrong','B')">2 → 1 → 3</button>
+    </div>
+    <div class="qc-explain" id="explain-B">1 and 3 are immediate — they run on the call stack. The .then() is micro — it waits until the stack clears. So: immediate (1, 3) finishes first, then micro (2) fires.</div>
+  </div>
+
+  <div class="quiz-card">
+    <div class="qc-header">Quiz C — sync or async?</div>
+    <div class="qc-code"><span class="kw">function</span> <span class="fn">loadUser</span>(id) {
+  <span class="kw">return</span> db.<span class="fn">query</span>(id)
+}</div>
+    <div class="qc-options">
+      <button class="qc-opt" onclick="answer(this,'wrong','C')">Sync — no async keyword</button>
+      <button class="qc-opt" onclick="answer(this,'correct','C')">Async — returns a Promise</button>
+      <button class="qc-opt" onclick="answer(this,'wrong','C')">Can't tell</button>
+    </div>
+    <div class="qc-explain" id="explain-C">No async keyword — but db.query() returns a Promise. The function passes it through. Caller receives a Promise and must await or .then() it. async keyword isn't required if the library already returns a Promise.</div>
+  </div>
+
+  <div class="quiz-card">
+    <div class="qc-header">Quiz D — what's missing?</div>
+    <div class="qc-code"><span class="kw">async function</span> <span class="fn">loadOrders</span>(id) {
+  <span class="kw">const</span> orders = db.<span class="fn">query</span>(id)   <span class="cm">// no await!</span>
+  <span class="kw">return</span> orders.rows
+}</div>
+    <div class="qc-options">
+      <button class="qc-opt" onclick="answer(this,'wrong','D')">Nothing — looks fine</button>
+      <button class="qc-opt" onclick="answer(this,'correct','D')">Bug — orders is a Promise, not data</button>
+      <button class="qc-opt" onclick="answer(this,'wrong','D')">Missing return type</button>
+    </div>
+    <div class="qc-explain" id="explain-D">Without await, orders holds the raw Promise object — not the resolved rows. Then orders.rows is undefined. This is one of the most common async bugs: forgetting await means you're reading a property off a Promise, not the actual data.</div>
+  </div>
+
+</div>
+</div>
+
+</div><!-- end page -->
+
+<script>
+function showTab(name) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ─── Event Loop Demo ───
+let demoRunning = false;
+let demoTimer = null;
+
+function resetDemo() {
+  if(demoTimer) clearTimeout(demoTimer);
+  demoRunning = false;
+  ['q-imm','q-micro','q-macro'].forEach(id => {
+    const el = document.getElementById(id);
+    el.innerHTML = '';
+  });
+  document.getElementById('loop-log').innerHTML = '<span style="color:var(--dim)">Click "Run demo" to see the order</span>';
+}
+
+function addQItem(queueId, text, color, delay) {
+  return new Promise(res => {
+    setTimeout(() => {
+      const el = document.getElementById(queueId);
+      const item = document.createElement('div');
+      item.className = 'q-item';
+      item.style.borderColor = color;
+      item.style.color = color;
+      item.style.background = color + '15';
+      item.textContent = text;
+      el.appendChild(item);
+      setTimeout(() => item.classList.add('visible'), 50);
+      res(item);
+    }, delay);
+  });
+}
+
+function addLog(text, cls, delay) {
+  setTimeout(() => {
+    const log = document.getElementById('loop-log');
+    if(log.querySelector('span[style]')) log.innerHTML = '';
+    const line = document.createElement('div');
+    line.className = 'log-line ' + cls;
+    line.textContent = text;
+    log.appendChild(line);
+  }, delay);
+}
+
+function markDone(item, delay) {
+  setTimeout(() => {
+    item.classList.add('done');
+  }, delay);
+}
+
+async function runDemo() {
+  resetDemo();
+  await new Promise(r => setTimeout(r, 200));
+
+  // Phase 1: Sync runs
+  const iA = await addQItem('q-imm', 'console.log("A")', 'var(--imm)', 0);
+  addLog('► A fires [immediate — call stack]', 'log-imm', 200);
+  markDone(iA, 400);
+
+  setTimeout(async () => {
+    const iST = await addQItem('q-macro', 'setTimeout callback', 'var(--macro)', 0);
+    addLog('  setTimeout → registered with OS [macro queue]', 'log-macro', 200);
+
+    setTimeout(async () => {
+      const iC = await addQItem('q-imm', 'console.log("C") [inside Promise]', 'var(--imm)', 0);
+      addLog('► C fires [immediate — Promise constructor runs sync]', 'log-imm', 200);
+      markDone(iC, 400);
+      const iD = await addQItem('q-micro', '.then → console.log("D")', 'var(--micro)', 500);
+
+      setTimeout(async () => {
+        const iE = await addQItem('q-imm', 'console.log("E")', 'var(--imm)', 0);
+        addLog('► E fires [immediate — call stack]', 'log-imm', 200);
+        markDone(iE, 400);
+
+        setTimeout(() => {
+          addLog('— call stack empty —', 'log-line', 0);
+          setTimeout(() => {
+            addLog('► D fires [micro queue clears before macro]', 'log-micro', 0);
+            markDone(iD, 300);
+            setTimeout(() => {
+              addLog('► B fires [macro — OS fired it last]', 'log-macro', 0);
+              markDone(iST, 300);
+              setTimeout(() => {
+                addLog('✓ Order: A → C → E → D → B', 'log-imm', 0);
+              }, 400);
+            }, 800);
+          }, 600);
+        }, 600);
+      }, 600);
+    }, 700);
+  }, 500);
+}
+
+// ─── Quiz ───
+function answer(btn, result, id) {
+  const opts = btn.parentElement.querySelectorAll('.qc-opt');
+  opts.forEach(o => o.disabled = true);
+  btn.classList.add(result);
+  document.getElementById('explain-' + id).classList.add('visible');
+}
+</script>
+</body>
+</html>

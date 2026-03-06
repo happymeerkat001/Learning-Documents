@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File Runtime</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;400;700&family=Fraunces:ital,opsz,wght@0,9..144,800;1,9..144,400&display=swap');
+
+:root {
+  --bg: #080810;
+  --surface: #0e0e18;
+  --s2: #13131f;
+  --p1: #4fc3f7;   /* phase 1 - resolution */
+  --p2: #a78bfa;   /* phase 2 - top level */
+  --p3: #374151;   /* phase 3 - idle */
+  --p4: #4ade80;   /* phase 4 - called */
+  --dim: #3a3a55;
+  --text: #c8c4d8;
+  --border: rgba(255,255,255,0.06);
+  --yellow: #fbbf24;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'Martian Mono', monospace;
+  min-height: 100vh; padding: 40px 20px 100px;
+}
+.page { max-width: 980px; margin: 0 auto; }
+
+.header { margin-bottom: 44px; padding-left: 18px; border-left: 3px solid var(--p4); }
+.eyebrow { font-size: 8px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
+h1 { font-family: 'Fraunces', serif; font-size: clamp(22px,3vw,38px); font-weight: 800; color: #f0ece0; line-height: 1.1; }
+.sub { font-size: 9px; color: var(--dim); line-height: 2; margin-top: 8px; max-width: 540px; }
+
+/* Controls */
+.controls { display:flex; gap:8px; margin-bottom:32px; flex-wrap:wrap; }
+.btn {
+  font-family:'Martian Mono',monospace; font-size:9px;
+  letter-spacing:0.12em; text-transform:uppercase;
+  padding:8px 18px; border-radius:2px; cursor:pointer;
+  border:1px solid; transition:all 0.2s;
+}
+.btn-run { border-color:var(--p4); background:var(--p4); color:#000; }
+.btn-run:hover { opacity:0.85; }
+.btn-reset { border-color:var(--dim); background:transparent; color:var(--dim); }
+.btn-reset:hover { border-color:var(--text); color:var(--text); }
+.btn-step { border-color:var(--p2); color:var(--p2); background:transparent; }
+.btn-step:hover { background:rgba(167,139,250,0.08); }
+
+/* Main layout */
+.main { display:grid; grid-template-columns:1fr 340px; gap:20px; align-items:start; }
+@media(max-width:720px){ .main { grid-template-columns:1fr; } }
+
+/* File panel */
+.file-panel {
+  background: var(--surface); border:1px solid var(--border);
+  border-radius:4px; overflow:hidden;
+}
+.file-header {
+  padding:10px 16px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:8px;
+  font-size:9px; letter-spacing:0.15em; text-transform:uppercase; color:var(--dim);
+}
+.file-dot { width:8px; height:8px; border-radius:50%; background:var(--dim); }
+
+/* Code lines */
+.code-body { padding:4px 0; }
+.code-line {
+  display:grid; grid-template-columns:32px 1fr;
+  padding:0 0; font-size:10px; line-height:1;
+  transition: background 0.3s;
+  cursor: default;
+}
+.code-line:hover { background: rgba(255,255,255,0.02); }
+.code-line.active { background: rgba(255,255,255,0.06); }
+.line-num {
+  padding:7px 0 7px 12px;
+  font-size:8px; color:var(--dim); user-select:none;
+  border-right:1px solid var(--border);
+}
+.line-code {
+  padding:7px 0 7px 16px;
+  white-space:pre; font-size:9.5px; line-height:1.4;
+}
+
+/* Phase markers on lines */
+.phase-marker {
+  display:inline-block; width:6px; height:6px;
+  border-radius:50%; margin-right:6px;
+  vertical-align:middle; opacity:0;
+  transition: opacity 0.3s;
+}
+.phase-marker.lit { opacity:1; }
+
+/* Syntax colors */
+.kw { color:#9b8cff; }
+.fn { color:#86efac; }
+.str { color:#fbbf24; }
+.cm { color:var(--dim); }
+.mod { color:var(--p1); }
+.exp { color:var(--p2); }
+.call { color:var(--p4); }
+.cls { color:#f87171; }
+
+/* Separator line */
+.sep-line {
+  margin: 2px 0;
+  border-top:1px dashed var(--border);
+  position:relative;
+}
+.sep-label {
+  position:absolute; right:16px; top:-8px;
+  font-size:7px; letter-spacing:0.15em;
+  text-transform:uppercase; color:var(--dim);
+  background:var(--surface); padding:0 6px;
+}
+
+/* Right panel — phases */
+.phases { display:flex; flex-direction:column; gap:12px; }
+
+.phase-card {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:3px; overflow:hidden;
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+.phase-card.active {
+  box-shadow: 0 0 0 1px currentColor;
+}
+.phase-card[data-phase="1"].active { border-color:var(--p1); box-shadow:0 0 0 1px var(--p1); }
+.phase-card[data-phase="2"].active { border-color:var(--p2); box-shadow:0 0 0 1px var(--p2); }
+.phase-card[data-phase="3"].active { border-color:var(--p3); box-shadow:0 0 0 1px #666; }
+.phase-card[data-phase="4"].active { border-color:var(--p4); box-shadow:0 0 0 1px var(--p4); }
+
+.phase-header {
+  padding:10px 14px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:10px;
+}
+.phase-num {
+  font-family:'Fraunces',serif; font-size:18px; font-weight:800;
+  width:28px; flex-shrink:0;
+}
+.phase-title { font-size:10px; font-weight:700; }
+.phase-tag { font-size:8px; color:var(--dim); margin-left:auto; letter-spacing:0.1em; }
+
+.phase-body { padding:10px 14px; font-size:9px; line-height:2; color:var(--dim); }
+.phase-body strong { color:var(--text); }
+
+/* Memory diagram */
+.mem-diagram {
+  margin-top:24px;
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:4px; overflow:hidden;
+}
+.mem-header {
+  padding:10px 16px; border-bottom:1px solid var(--border);
+  font-size:8px; letter-spacing:0.2em; text-transform:uppercase; color:var(--dim);
+}
+.mem-body { padding:14px 16px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+@media(max-width:600px){ .mem-body { grid-template-columns:1fr; } }
+
+.mem-col { }
+.mem-col-title { font-size:8px; letter-spacing:0.15em; text-transform:uppercase; margin-bottom:8px; }
+.mem-item {
+  padding:6px 10px; border:1px solid var(--border); border-radius:2px;
+  font-size:9px; line-height:1.6; margin-bottom:6px;
+  background:var(--s2);
+  opacity:0; transform:translateY(4px);
+  transition: all 0.3s;
+}
+.mem-item.visible { opacity:1; transform:translateY(0); }
+
+/* Log */
+.log {
+  margin-top:16px;
+  background:var(--s2); border:1px solid var(--border); border-radius:3px;
+  padding:12px 16px; font-size:9px; line-height:2.2; min-height:52px;
+}
+.log-line { margin-bottom:1px; }
+.c1 { color:var(--p1); }
+.c2 { color:var(--p2); }
+.c3 { color:#6b7280; }
+.c4 { color:var(--p4); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<div class="header">
+  <div class="eyebrow">File Runtime — What Actually Runs When</div>
+  <h1>Four phases of a file</h1>
+  <p class="sub">Most code confusion comes from not knowing which phase you're in. Step through to see exactly when imports, exports, definitions, and calls fire.</p>
+</div>
+
+<div class="controls">
+  <button class="btn btn-step" onclick="nextPhase()">step → next phase</button>
+  <button class="btn btn-run" onclick="runAll()">▶ run all</button>
+  <button class="btn btn-reset" onclick="reset()">↺ reset</button>
+</div>
+
+<div class="main">
+
+  <!-- File code -->
+  <div>
+    <div class="file-panel">
+      <div class="file-header">
+        <div class="file-dot" id="file-dot"></div>
+        <span id="file-label">userService.js — not loaded yet</span>
+      </div>
+      <div class="code-body" id="code-body">
+
+        <!-- Phase 1: imports -->
+        <div class="code-line" id="line-1" data-phase="1">
+          <div class="line-num">1</div>
+          <div class="line-code"><span class="phase-marker" id="m1" style="background:var(--p1)"></span><span class="mod">import</span> { db }     <span class="mod">from</span> <span class="str">'../db'</span></div>
+        </div>
+        <div class="code-line" id="line-2" data-phase="1">
+          <div class="line-num">2</div>
+          <div class="line-code"><span class="phase-marker" id="m2" style="background:var(--p1)"></span><span class="mod">import</span> { logger } <span class="mod">from</span> <span class="str">'./logger'</span></div>
+        </div>
+        <div class="code-line" id="line-3" data-phase="1">
+          <div class="line-num">3</div>
+          <div class="line-code"><span class="phase-marker" id="m3" style="background:var(--p1)"></span><span class="kw">const</span> SECRET = process.<span class="fn">env</span>.SECRET_KEY</div>
+        </div>
+
+        <div class="sep-line"><span class="sep-label">top-level constants</span></div>
+
+        <!-- Phase 2: top-level -->
+        <div class="code-line" id="line-4" data-phase="2">
+          <div class="line-num">5</div>
+          <div class="line-code"><span class="phase-marker" id="m4" style="background:var(--p2)"></span><span class="kw">const</span> cache = <span class="kw">new</span> <span class="cls">Map</span>()  <span class="cm">← runs once, top-level</span></div>
+        </div>
+
+        <div class="sep-line"><span class="sep-label">function definitions</span></div>
+
+        <!-- Phase 2: function definitions (defined not called) -->
+        <div class="code-line" id="line-5" data-phase="2">
+          <div class="line-num">7</div>
+          <div class="line-code"><span class="phase-marker" id="m5" style="background:var(--p2)"></span><span class="kw">export async function</span> <span class="fn">loadUser</span>(id) {</div>
+        </div>
+        <div class="code-line" id="line-6" data-phase="4">
+          <div class="line-num">8</div>
+          <div class="line-code"><span class="phase-marker" id="m6" style="background:var(--p4)"></span>  <span class="kw">const</span> hit = cache.<span class="fn">get</span>(id)      <span class="cm">← only runs when called</span></div>
+        </div>
+        <div class="code-line" id="line-7" data-phase="4">
+          <div class="line-num">9</div>
+          <div class="line-code"><span class="phase-marker" id="m7" style="background:var(--p4)"></span>  <span class="kw">if</span> (hit) <span class="kw">return</span> hit</div>
+        </div>
+        <div class="code-line" id="line-8" data-phase="4">
+          <div class="line-num">10</div>
+          <div class="line-code"><span class="phase-marker" id="m8" style="background:var(--p4)"></span>  <span class="kw">const</span> user = <span class="kw">await</span> db.<span class="fn">query</span>(id)</div>
+        </div>
+        <div class="code-line" id="line-9" data-phase="4">
+          <div class="line-num">11</div>
+          <div class="line-code"><span class="phase-marker" id="m9" style="background:var(--p4)"></span>  cache.<span class="fn">set</span>(id, user)</div>
+        </div>
+        <div class="code-line" id="line-10" data-phase="4">
+          <div class="line-num">12</div>
+          <div class="line-code"><span class="phase-marker" id="m10" style="background:var(--p4)"></span>  <span class="kw">return</span> user</div>
+        </div>
+        <div class="code-line" id="line-11" data-phase="2">
+          <div class="line-num">13</div>
+          <div class="line-code"><span class="phase-marker" id="m11" style="background:var(--p2)"></span>}  <span class="cm">← definition ends here, not a call</span></div>
+        </div>
+
+        <div class="sep-line"><span class="sep-label">export declaration</span></div>
+
+        <!-- Phase 2: export -->
+        <div class="code-line" id="line-12" data-phase="2">
+          <div class="line-num">15</div>
+          <div class="line-code"><span class="phase-marker" id="m12" style="background:var(--p2)"></span><span class="exp">export</span> { loadUser }  <span class="cm">← label only, nothing runs</span></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Memory state diagram -->
+    <div class="mem-diagram">
+      <div class="mem-header">module scope — what's in memory after each phase</div>
+      <div class="mem-body">
+
+        <div class="mem-col">
+          <div class="mem-col-title" style="color:var(--p1)">After phase 1</div>
+          <div class="mem-item" id="mem-db" style="border-color:rgba(79,195,247,0.3)">
+            <strong style="color:var(--p1)">db</strong><br>
+            <span style="color:var(--dim)">→ db module ref</span>
+          </div>
+          <div class="mem-item" id="mem-logger" style="border-color:rgba(79,195,247,0.3)">
+            <strong style="color:var(--p1)">logger</strong><br>
+            <span style="color:var(--dim)">→ logger module ref</span>
+          </div>
+          <div class="mem-item" id="mem-secret" style="border-color:rgba(79,195,247,0.3)">
+            <strong style="color:var(--p1)">SECRET</strong><br>
+            <span style="color:var(--dim)">"abc123xyz" (from OS)</span>
+          </div>
+        </div>
+
+        <div class="mem-col">
+          <div class="mem-col-title" style="color:var(--p2)">After phase 2</div>
+          <div class="mem-item" id="mem-cache" style="border-color:rgba(167,139,250,0.3)">
+            <strong style="color:var(--p2)">cache</strong><br>
+            <span style="color:var(--dim)">Map {} (empty)</span>
+          </div>
+          <div class="mem-item" id="mem-loaduser" style="border-color:rgba(167,139,250,0.3)">
+            <strong style="color:var(--p2)">loadUser</strong><br>
+            <span style="color:var(--dim)">fn defined, not called<br>exported = labeled</span>
+          </div>
+        </div>
+
+        <div class="mem-col">
+          <div class="mem-col-title" style="color:var(--p4)">After phase 4 (call)</div>
+          <div class="mem-item" id="mem-hit" style="border-color:rgba(74,222,128,0.3)">
+            <strong style="color:var(--p4)">hit</strong><br>
+            <span style="color:var(--dim)">undefined (cache miss)<br>stack — dies after fn</span>
+          </div>
+          <div class="mem-item" id="mem-user" style="border-color:rgba(74,222,128,0.3)">
+            <strong style="color:var(--p4)">user</strong><br>
+            <span style="color:var(--dim)">{ id, name, ... }<br>heap — from db.query</span>
+          </div>
+          <div class="mem-item" id="mem-cache2" style="border-color:rgba(74,222,128,0.3)">
+            <strong style="color:var(--p4)">cache</strong><br>
+            <span style="color:var(--dim)">Map { id → user }<br>module scope — persists</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase cards -->
+  <div class="phases">
+
+    <div class="phase-card" id="phase-1" data-phase="1">
+      <div class="phase-header">
+        <div class="phase-num" style="color:var(--p1)">1</div>
+        <div>
+          <div class="phase-title" style="color:var(--p1)">Module Resolution</div>
+          <div class="phase-tag">before your code runs</div>
+        </div>
+      </div>
+      <div class="phase-body" id="p1-body">
+        Node finds the file. Reads imports and resolves them — finds <strong>../db</strong>, loads it, pulls <strong>db</strong> into this file's scope.<br><br>
+        <strong>process.env</strong> read from OS environment.<br><br>
+        <strong>Nothing in your business logic has run yet.</strong> No functions called, no DB touched.
+      </div>
+    </div>
+
+    <div class="phase-card" id="phase-2" data-phase="2">
+      <div class="phase-header">
+        <div class="phase-num" style="color:var(--p2)">2</div>
+        <div>
+          <div class="phase-title" style="color:var(--p2)">Top-Level Execution</div>
+          <div class="phase-tag">runs once, immediately</div>
+        </div>
+      </div>
+      <div class="phase-body">
+        Every line at the top level that isn't inside a function runs <strong>right now, once</strong>:<br><br>
+        <code style="color:var(--p2)">const cache = new Map()</code> → cache created<br><br>
+        <code style="color:var(--p2)">function loadUser() {}</code> → function <strong>defined</strong> — body does NOT run<br><br>
+        <code style="color:var(--p2)">export { loadUser }</code> → label attached — nothing moves<br><br>
+        <strong>Defining ≠ calling.</strong> The function body is just stored.
+      </div>
+    </div>
+
+    <div class="phase-card" id="phase-3" data-phase="3">
+      <div class="phase-header">
+        <div class="phase-num" style="color:#6b7280">3</div>
+        <div>
+          <div class="phase-title" style="color:#6b7280">Idle</div>
+          <div class="phase-tag">waiting</div>
+        </div>
+      </div>
+      <div class="phase-body">
+        The file is now <strong>loaded</strong>. It sits in Node's module cache.<br><br>
+        All imports resolved. All top-level constants created. All functions defined and exported.<br><br>
+        <strong>The file has no real effects yet.</strong> No DB queries ran. No logic executed. Just a set of labeled tools, ready to use.
+      </div>
+    </div>
+
+    <div class="phase-card" id="phase-4" data-phase="4">
+      <div class="phase-header">
+        <div class="phase-num" style="color:var(--p4)">4</div>
+        <div>
+          <div class="phase-title" style="color:var(--p4)">Function Called</div>
+          <div class="phase-tag">happens on every call</div>
+        </div>
+      </div>
+      <div class="phase-body">
+        Another file does:<br>
+        <code style="color:var(--p4)">await loadUser(123)</code><br><br>
+        <strong>NOW</strong> the function body runs:<br>
+        cache checked → DB queried → user returned<br><br>
+        This is where <strong>mem reads, computation, output</strong> all happen. This is the only phase with real effects.<br><br>
+        <strong>Phase 4 can repeat thousands of times.</strong> Phases 1–3 happen only once per process start.
+      </div>
+    </div>
+
+    <!-- Key insight -->
+    <div style="padding:14px 16px;background:rgba(251,191,36,0.05);border:1px solid rgba(251,191,36,0.2);border-radius:3px;font-size:9px;line-height:2.2;color:var(--dim)">
+      <span style="color:var(--yellow);font-weight:700">The critical distinction:</span><br>
+      <span style="color:var(--p2)">Phases 1–3</span> = wiring. No business logic.<br>
+      <span style="color:var(--p4)">Phase 4</span> = execution. Everything real.<br><br>
+      imports/exports live in 1–3.<br>
+      Your whole function model (mem reads → computation → output) lives entirely in <span style="color:var(--p4)">phase 4</span>.
+    </div>
+
+  </div>
+</div>
+
+<!-- Log -->
+<div class="log" id="log">
+  <span style="color:var(--dim)">Step through phases to see what fires and when.</span>
+</div>
+
+</div>
+
+<script>
+let currentPhase = 0;
+
+const phaseLines = {
+  1: ['line-1','line-2','line-3'],
+  2: ['line-4','line-5','line-11','line-12'],
+  3: [],
+  4: ['line-6','line-7','line-8','line-9','line-10']
+};
+
+const phaseMarkers = {
+  1: ['m1','m2','m3'],
+  2: ['m4','m5','m11','m12'],
+  3: [],
+  4: ['m6','m7','m8','m9','m10']
+};
+
+const phaseMemItems = {
+  1: ['mem-db','mem-logger','mem-secret'],
+  2: ['mem-cache','mem-loaduser'],
+  3: [],
+  4: ['mem-hit','mem-user','mem-cache2']
+};
+
+const phaseLogs = {
+  1: [
+    {t:'Node reads file. Resolving imports...', c:'c1'},
+    {t:'✓ db loaded from ../db (module ref in memory)', c:'c1'},
+    {t:'✓ logger loaded from ./logger', c:'c1'},
+    {t:'✓ SECRET read from process.env — "abc123xyz"', c:'c1'},
+  ],
+  2: [
+    {t:'Top-level execution begins...', c:'c2'},
+    {t:'✓ cache = new Map() — created in module scope', c:'c2'},
+    {t:'✓ loadUser defined — body STORED, not executed', c:'c2'},
+    {t:'✓ export { loadUser } — label attached to shelf', c:'c2'},
+    {t:'File is now loaded. Sitting idle.', c:'c2'},
+  ],
+  3: [
+    {t:'— module idle — waiting for a caller —', c:'c3'},
+    {t:'No functions running. No DB queries. No effects.', c:'c3'},
+    {t:'All imports wired. All exports labeled. Ready.', c:'c3'},
+  ],
+  4: [
+    {t:'loadUser(123) called by another file!', c:'c4'},
+    {t:'→ const hit = cache.get(123) — undefined (cache miss)', c:'c4'},
+    {t:'→ if (hit) return — false, continuing', c:'c4'},
+    {t:'→ await db.query(123) — leaves engine, micro queue', c:'c4'},
+    {t:'→ Promise resolves — user = { id:123, name:"Ang" }', c:'c4'},
+    {t:'→ cache.set(123, user) — stored for next call', c:'c4'},
+    {t:'✓ return user — phase 4 complete', c:'c4'},
+  ]
+};
+
+const phaseColors = {
+  1: 'var(--p1)', 2: 'var(--p2)', 3: '#6b7280', 4: 'var(--p4)'
+};
+
+const phaseDotColors = {
+  1: '#4fc3f7', 2: '#a78bfa', 3: '#374151', 4: '#4ade80'
+};
+
+const phaseLabels = {
+  0: 'userService.js — not loaded yet',
+  1: 'Phase 1 — Module Resolution',
+  2: 'Phase 2 — Top-Level Execution',
+  3: 'Phase 3 — Idle',
+  4: 'Phase 4 — Function Called'
+};
+
+function nextPhase() {
+  if (currentPhase >= 4) return;
+  currentPhase++;
+  renderPhase(currentPhase);
+}
+
+function runAll() {
+  reset();
+  let p = 0;
+  const interval = setInterval(() => {
+    p++;
+    renderPhase(p);
+    if (p >= 4) clearInterval(interval);
+  }, 900);
+}
+
+function reset() {
+  currentPhase = 0;
+  // Reset all line highlights
+  document.querySelectorAll('.code-line').forEach(l => l.classList.remove('active'));
+  // Reset markers
+  document.querySelectorAll('.phase-marker').forEach(m => m.classList.remove('lit'));
+  // Reset phase cards
+  document.querySelectorAll('.phase-card').forEach(c => c.classList.remove('active'));
+  // Reset mem items
+  document.querySelectorAll('.mem-item').forEach(m => m.classList.remove('visible'));
+  // Reset log
+  document.getElementById('log').innerHTML = '<span style="color:var(--dim)">Step through phases to see what fires and when.</span>';
+  // Reset file header
+  document.getElementById('file-dot').style.background = 'var(--dim)';
+  document.getElementById('file-label').textContent = phaseLabels[0];
+  document.getElementById('file-label').style.color = 'var(--dim)';
+}
+
+function renderPhase(n) {
+  // Activate phase card
+  document.querySelectorAll('.phase-card').forEach(c => c.classList.remove('active'));
+  const card = document.getElementById('phase-' + n);
+  if (card) card.classList.add('active');
+
+  // Highlight code lines
+  const lines = phaseLines[n] || [];
+  lines.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('active');
+  });
+
+  // Light markers
+  const markers = phaseMarkers[n] || [];
+  markers.forEach((id, i) => {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('lit');
+    }, i * 80);
+  });
+
+  // Show mem items
+  const mems = phaseMemItems[n] || [];
+  mems.forEach((id, i) => {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('visible');
+    }, i * 120);
+  });
+
+  // Update file header
+  const dot = document.getElementById('file-dot');
+  const label = document.getElementById('file-label');
+  const color = phaseColors[n];
+  dot.style.background = phaseDotColors[n];
+  label.textContent = phaseLabels[n];
+  label.style.color = color;
+
+  // Log
+  const logEl = document.getElementById('log');
+  if (n === 1) logEl.innerHTML = '';
+  const logs = phaseLogs[n] || [];
+  logs.forEach((item, i) => {
+    setTimeout(() => {
+      const line = document.createElement('div');
+      line.className = 'log-line ' + item.c;
+      line.textContent = item.t;
+      logEl.appendChild(line);
+    }, i * 160);
+  });
+}
+</script>
+</body>
+</html>

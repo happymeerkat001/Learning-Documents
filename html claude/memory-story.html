@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memory — The Story of a Value</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;400;700&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,800;1,9..144,400&display=swap');
+
+:root {
+  --bg: #07070f;
+  --s1: #0d0d18;
+  --s2: #121220;
+  --module: #4fc3f7;
+  --stack: #a78bfa;
+  --heap: #f97316;
+  --durable: #4ade80;
+  --dead: #374151;
+  --dim: #363650;
+  --text: #c4c0d8;
+  --border: rgba(255,255,255,0.05);
+  --gold: #fbbf24;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Martian Mono', monospace;
+  min-height: 100vh;
+  padding: 40px 20px 100px;
+}
+.page { max-width: 1020px; margin: 0 auto; }
+
+/* Header */
+.hdr { margin-bottom: 48px; padding-left: 18px; border-left: 3px solid var(--gold); }
+.eye { font-size: 8px; letter-spacing:.3em; text-transform:uppercase; color:var(--dim); margin-bottom:10px; }
+h1 { font-family:'Fraunces',serif; font-size:clamp(22px,3vw,40px); font-weight:800; color:#f0ece0; line-height:1.05; margin-bottom:8px; }
+.sub { font-size:9px; color:var(--dim); line-height:2; max-width:560px; }
+
+/* Tabs */
+.tabs { display:flex; gap:0; margin-bottom:36px; border-bottom:1px solid var(--border); }
+.tab {
+  font-family:'Martian Mono',monospace; font-size:9px; letter-spacing:.12em;
+  text-transform:uppercase; padding:10px 18px; cursor:pointer;
+  border:none; border-bottom:2px solid transparent;
+  background:none; color:var(--dim); transition:all .2s;
+}
+.tab:hover { color:var(--text); }
+.tab.active { color:var(--gold); border-bottom-color:var(--gold); }
+
+.sec { display:none; }
+.sec.active { display:block; }
+
+/* ══════════════════════════════
+   TAB 1 — The Four Rooms
+══════════════════════════════ */
+.rooms {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 32px;
+}
+@media(max-width:700px){ .rooms { grid-template-columns:1fr 1fr; } }
+
+.room {
+  border-radius:4px; overflow:hidden;
+  border:1px solid var(--border);
+  background:var(--s1);
+}
+.room-top {
+  padding:14px 14px 10px;
+  border-bottom:1px solid var(--border);
+}
+.room-icon { font-size:22px; margin-bottom:6px; }
+.room-name { font-family:'Fraunces',serif; font-size:15px; font-weight:800; margin-bottom:4px; }
+.room-tag { font-size:8px; letter-spacing:.1em; color:var(--dim); }
+.room-body { padding:12px 14px; font-size:9px; line-height:2.1; color:var(--dim); }
+.room-body strong { font-weight:700; }
+.room-body .ex {
+  margin-top:8px;
+  padding:6px 10px;
+  background:var(--s2);
+  border-radius:2px;
+  font-size:8.5px;
+  border-left:2px solid;
+  line-height:2;
+}
+
+/* lifetime bar */
+.lifetime {
+  margin-top:24px;
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:4px;
+  padding:18px 20px;
+}
+.lt-title { font-size:8px; letter-spacing:.2em; text-transform:uppercase; color:var(--dim); margin-bottom:16px; }
+.lt-row {
+  display:grid;
+  grid-template-columns:100px 1fr 120px;
+  gap:12px; align-items:center;
+  margin-bottom:10px;
+}
+.lt-name { font-size:9px; text-align:right; }
+.lt-bar-wrap { position:relative; height:24px; }
+.lt-bar {
+  position:absolute; top:2px; height:20px;
+  border-radius:2px; display:flex; align-items:center;
+  padding:0 10px; font-size:8px; white-space:nowrap;
+  letter-spacing:.05em;
+}
+.lt-when { font-size:8px; color:var(--dim); text-align:right; }
+
+/* ══════════════════════════════
+   TAB 2 — Story walkthrough
+══════════════════════════════ */
+.story-layout {
+  display:grid;
+  grid-template-columns:1fr 320px;
+  gap:20px;
+  align-items:start;
+}
+@media(max-width:700px){ .story-layout { grid-template-columns:1fr; } }
+
+/* Code viewer */
+.code-panel {
+  background:var(--s1); border:1px solid var(--border);
+  border-radius:4px; overflow:hidden;
+}
+.cp-hdr {
+  padding:10px 16px; border-bottom:1px solid var(--border);
+  font-size:8px; letter-spacing:.15em; text-transform:uppercase;
+  color:var(--dim); display:flex; gap:10px; align-items:center;
+}
+.cp-step { margin-left:auto; color:var(--gold); }
+.code-lines { padding:4px 0; }
+.cl {
+  display:grid; grid-template-columns:28px 1fr;
+  font-size:9.5px; transition:background .25s;
+}
+.cl.hl { background:rgba(255,255,255,0.05); }
+.cl.hl-module { background:rgba(79,195,247,0.08); }
+.cl.hl-stack  { background:rgba(167,139,250,0.08); }
+.cl.hl-heap   { background:rgba(249,115,22,0.08); }
+.cl.hl-dur    { background:rgba(74,222,128,0.08); }
+.cl.hl-dead   { background:rgba(55,65,81,0.15); }
+
+.ln { padding:7px 0 7px 10px; font-size:8px; color:var(--dim); border-right:1px solid var(--border); user-select:none; }
+.lc { padding:7px 0 7px 14px; line-height:1.5; }
+.kw { color:#9b8cff; }
+.fn { color:#86efac; }
+.str { color:#fbbf24; }
+.cm { color:var(--dim); }
+.mod-c { color:var(--module); }
+.stk-c { color:var(--stack); }
+.hp-c  { color:var(--heap); }
+.dur-c { color:var(--durable); }
+
+/* Memory snapshot */
+.snap-panel { display:flex; flex-direction:column; gap:10px; }
+.snap-title { font-size:8px; letter-spacing:.2em; text-transform:uppercase; color:var(--dim); margin-bottom:4px; }
+
+.mem-zone {
+  background:var(--s1); border:1px solid var(--border);
+  border-radius:3px; overflow:hidden;
+  transition:border-color .3s;
+}
+.mem-zone.lit-module { border-color:var(--module); }
+.mem-zone.lit-stack  { border-color:var(--stack); }
+.mem-zone.lit-heap   { border-color:var(--heap); }
+.mem-zone.lit-dur    { border-color:var(--durable); }
+
+.mz-hdr {
+  padding:7px 12px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:8px;
+  font-size:8px; letter-spacing:.1em; text-transform:uppercase;
+}
+.mz-dot { width:6px; height:6px; border-radius:50%; }
+.mz-body { padding:8px 12px; min-height:36px; }
+
+.mv {
+  display:flex; align-items:baseline; gap:8px;
+  margin-bottom:5px; opacity:0;
+  transform:translateX(-6px);
+  transition:all .3s;
+  font-size:9px;
+}
+.mv.show { opacity:1; transform:translateX(0); }
+.mv.gone { opacity:.2; text-decoration:line-through; }
+.mv-name { font-weight:700; min-width:70px; }
+.mv-val  { color:var(--dim); font-size:8.5px; }
+.mv-type { font-size:7.5px; margin-left:auto; opacity:.6; }
+
+/* Story explanation */
+.story-explain {
+  margin-top:16px;
+  padding:14px 18px;
+  background:var(--s1);
+  border:1px solid var(--border);
+  border-radius:3px;
+  font-size:9.5px; line-height:2.2;
+  color:var(--dim);
+  min-height:80px;
+  transition:border-color .3s;
+}
+.story-explain strong { color:var(--text); }
+
+/* Controls */
+.story-ctrls { display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
+.sc-btn {
+  font-family:'Martian Mono',monospace; font-size:9px;
+  letter-spacing:.12em; text-transform:uppercase;
+  padding:8px 16px; border-radius:2px; cursor:pointer;
+  border:1px solid; transition:all .2s;
+}
+.sc-next { border-color:var(--gold); background:var(--gold); color:#000; }
+.sc-next:hover { opacity:.85; }
+.sc-prev { border-color:var(--dim); background:transparent; color:var(--dim); }
+.sc-prev:hover { border-color:var(--text); color:var(--text); }
+.sc-reset { border-color:var(--dim); background:transparent; color:var(--dim); }
+.sc-reset:hover { border-color:var(--text); color:var(--text); }
+
+/* ══════════════════════════════
+   TAB 3 — Three questions
+══════════════════════════════ */
+.questions { display:flex; flex-direction:column; gap:16px; }
+.q-card {
+  background:var(--s1); border:1px solid var(--border);
+  border-radius:4px; overflow:hidden;
+}
+.q-hdr {
+  padding:12px 18px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:12px;
+}
+.q-num {
+  font-family:'Fraunces',serif; font-size:20px; font-weight:800;
+  width:32px; flex-shrink:0;
+}
+.q-title { font-size:11px; font-weight:700; }
+.q-sub { font-size:8px; color:var(--dim); }
+.q-body { padding:14px 18px; }
+.q-body .row {
+  display:grid; grid-template-columns:200px 1fr;
+  gap:12px; margin-bottom:8px; align-items:start;
+  font-size:9px;
+}
+@media(max-width:500px){ .q-body .row { grid-template-columns:1fr; } }
+.q-code {
+  background:var(--s2); border:1px solid var(--border);
+  border-radius:2px; padding:6px 10px;
+  font-size:9px; line-height:1.8;
+  white-space:pre;
+}
+.q-answer { font-size:9px; line-height:2; color:var(--dim); }
+.q-answer strong { color:var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<div class="hdr">
+  <div class="eye">Memory — Intuitive Model</div>
+  <h1>The story of a value</h1>
+  <p class="sub">Memory is just tracking where a value lives, for how long, and when it disappears. Three tabs: the four rooms, a step-by-step story, and the three questions you ask to read memory in any function.</p>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="showTab('rooms')">Four Rooms</button>
+  <button class="tab" onclick="showTab('story')">Story Walkthrough</button>
+  <button class="tab" onclick="showTab('questions')">Three Questions</button>
+</div>
+
+<!-- ══ TAB 1: FOUR ROOMS ══ -->
+<div class="sec active" id="tab-rooms">
+
+  <div class="rooms">
+
+    <div class="room">
+      <div class="room-top">
+        <div class="room-icon">📋</div>
+        <div class="room-name" style="color:var(--module)">Module</div>
+        <div class="room-tag">file level · lives forever</div>
+      </div>
+      <div class="room-body">
+        Created in <strong>Phase 1–2</strong>. Lives as long as the process runs. Every function in the file can see it without it being passed in.
+        <div class="ex" style="border-color:var(--module)">
+          <span style="color:var(--module)">import</span> { db } from '../db'<br>
+          <span style="color:var(--module)">process</span>.env.SECRET_KEY<br>
+          <span style="color:var(--module)">const</span> cache = new Map()<br>
+          <span style="color:var(--dim)">↑ available to ALL functions</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="room">
+      <div class="room-top">
+        <div class="room-icon">🪜</div>
+        <div class="room-name" style="color:var(--stack)">Stack</div>
+        <div class="room-tag">function level · dies with function</div>
+      </div>
+      <div class="room-body">
+        Created in <strong>Phase 4</strong> (function call). Lives only while the function runs. Each call gets its own stack frame. Holds primitives directly.
+        <div class="ex" style="border-color:var(--stack)">
+          <span style="color:var(--stack)">const</span> id   = 123<br>
+          <span style="color:var(--stack)">const</span> name = "Ang"<br>
+          <span style="color:var(--stack)">const</span> user = → heap addr<br>
+          <span style="color:var(--dim)">↑ dies when fn returns</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="room">
+      <div class="room-top">
+        <div class="room-icon">🗄️</div>
+        <div class="room-name" style="color:var(--heap)">Heap</div>
+        <div class="room-tag">objects · lives until unreferenced</div>
+      </div>
+      <div class="room-body">
+        Created when you make an object or array. Lives until nothing points to it. Stack holds a <strong>pointer</strong> to the heap — not the object itself.
+        <div class="ex" style="border-color:var(--heap)">
+          <span style="color:var(--heap)">const</span> user = { name, age }<br>
+          <span style="color:var(--heap)">const</span> ref  = user<br>
+          <span style="color:var(--dim)">both point to same object</span><br>
+          <span style="color:var(--dim)">↑ GC clears when 0 refs</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="room">
+      <div class="room-top">
+        <div class="room-icon">🏛️</div>
+        <div class="room-name" style="color:var(--durable)">Durable</div>
+        <div class="room-tag">disk / DB · survives restarts</div>
+      </div>
+      <div class="room-body">
+        Outside the JS engine entirely. Survives process restart, crashes, redeploys. Reading it costs a round trip (async). Writing it is Output.
+        <div class="ex" style="border-color:var(--durable)">
+          <span style="color:var(--durable)">await</span> db.query(id)<br>
+          <span style="color:var(--durable)">await</span> fs.readFile(path)<br>
+          <span style="color:var(--durable)">await</span> redis.get(key)<br>
+          <span style="color:var(--dim)">↑ micro — must await</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lifetime bar -->
+  <div class="lifetime">
+    <div class="lt-title">How long does each room last?</div>
+
+    <div class="lt-row">
+      <div class="lt-name" style="color:var(--durable)">Durable</div>
+      <div class="lt-bar-wrap">
+        <div class="lt-bar" style="left:0;width:100%;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.3);color:var(--durable)">
+          survives everything — process restarts, crashes, redeploys
+        </div>
+      </div>
+      <div class="lt-when" style="color:var(--durable)">forever</div>
+    </div>
+
+    <div class="lt-row">
+      <div class="lt-name" style="color:var(--module)">Module</div>
+      <div class="lt-bar-wrap">
+        <div class="lt-bar" style="left:0;width:80%;background:rgba(79,195,247,0.1);border:1px solid rgba(79,195,247,0.3);color:var(--module)">
+          lives for one process run — dies on restart
+        </div>
+      </div>
+      <div class="lt-when" style="color:var(--module)">process life</div>
+    </div>
+
+    <div class="lt-row">
+      <div class="lt-name" style="color:var(--heap)">Heap</div>
+      <div class="lt-bar-wrap">
+        <div class="lt-bar" style="left:0;width:55%;background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.3);color:var(--heap)">
+          lives until nothing references it (GC)
+        </div>
+      </div>
+      <div class="lt-when" style="color:var(--heap)">until GC</div>
+    </div>
+
+    <div class="lt-row">
+      <div class="lt-name" style="color:var(--stack)">Stack</div>
+      <div class="lt-bar-wrap">
+        <div class="lt-bar" style="left:0;width:30%;background:rgba(167,139,250,0.1);border:1px solid rgba(167,139,250,0.3);color:var(--stack)">
+          one function call
+        </div>
+      </div>
+      <div class="lt-when" style="color:var(--stack)">one call</div>
+    </div>
+
+    <div style="margin-top:16px;font-size:9px;line-height:2.2;color:var(--dim);padding:12px 16px;background:var(--s2);border-radius:3px;border:1px solid var(--border)">
+      <strong style="color:var(--text)">The pattern:</strong> the more permanent the room, the more it costs to read from.<br>
+      Stack = instant.  Module = instant.  Heap = instant.  Durable = async (must await).
+    </div>
+  </div>
+
+</div>
+
+<!-- ══ TAB 2: STORY ══ -->
+<div class="sec" id="tab-story">
+
+  <div class="story-ctrls">
+    <button class="sc-btn sc-prev" onclick="prevStep()">← prev</button>
+    <button class="sc-btn sc-next" onclick="nextStep()">next →</button>
+    <button class="sc-btn sc-reset" onclick="resetStory()">↺ reset</button>
+    <span style="font-size:9px;color:var(--dim);align-self:center" id="step-label">step 0 of 8</span>
+  </div>
+
+  <div class="story-layout">
+    <div>
+      <!-- Code -->
+      <div class="code-panel">
+        <div class="cp-hdr">
+          <span>updateUser.js — one function call</span>
+          <span class="cp-step" id="cp-step">—</span>
+        </div>
+        <div class="code-lines">
+
+          <div class="cl" id="cl0"><div class="ln">1</div><div class="lc"><span class="mod-c">import</span> { db, cache } <span class="mod-c">from</span> <span class="str">'../db'</span></div></div>
+          <div class="cl" id="cl1"><div class="ln">2</div><div class="lc"><span class="mod-c">const</span> SECRET = process.<span class="fn">env</span>.SECRET_KEY</div></div>
+          <div class="cl" id="cl2"><div class="ln">3</div><div class="lc" style="color:var(--border)">—</div></div>
+          <div class="cl" id="cl3"><div class="ln">4</div><div class="lc"><span class="kw">export async function</span> <span class="fn">updateUser</span>(id, data) {</div></div>
+          <div class="cl" id="cl4"><div class="ln">5</div><div class="lc">  <span class="kw">const</span> <span class="stk-c">user</span> = <span class="kw">await</span> db.<span class="fn">query</span>(id)  <span class="cm">← async read</span></div></div>
+          <div class="cl" id="cl5"><div class="ln">6</div><div class="lc">  <span class="hp-c">user</span>.name = data.name             <span class="cm">← heap mutation</span></div></div>
+          <div class="cl" id="cl6"><div class="ln">7</div><div class="lc">  <span class="kw">const</span> <span class="stk-c">copy</span> = user                 <span class="cm">← copies pointer!</span></div></div>
+          <div class="cl" id="cl7"><div class="ln">8</div><div class="lc">  <span class="kw">await</span> db.<span class="fn">update</span>(user)            <span class="cm">← writes to durable</span></div></div>
+          <div class="cl" id="cl8"><div class="ln">9</div><div class="lc">  cache.<span class="fn">delete</span>(id)                <span class="cm">← mutates module mem</span></div></div>
+          <div class="cl" id="cl9"><div class="ln">10</div><div class="lc">  <span class="kw">return</span> user                       <span class="cm">← heap ref to caller</span></div></div>
+          <div class="cl" id="cl10"><div class="ln">11</div><div class="lc">}  <span class="cm">← stack cleared here</span></div></div>
+
+        </div>
+      </div>
+
+      <!-- Explanation -->
+      <div class="story-explain" id="story-explain">
+        Click <strong>next</strong> to start following a value through memory — where it's born, where it lives, and when it dies.
+      </div>
+    </div>
+
+    <!-- Memory snapshot -->
+    <div class="snap-panel">
+      <div class="snap-title">Memory — live state</div>
+
+      <div class="mem-zone" id="z-module">
+        <div class="mz-hdr">
+          <div class="mz-dot" style="background:var(--module)"></div>
+          <span style="color:var(--module)">Module scope</span>
+          <span style="margin-left:auto;font-size:7px;color:var(--dim)">always available</span>
+        </div>
+        <div class="mz-body">
+          <div class="mv" id="mv-db"><span class="mv-name" style="color:var(--module)">db</span><span class="mv-val">→ db module</span><span class="mv-type">module</span></div>
+          <div class="mv" id="mv-cache"><span class="mv-name" style="color:var(--module)">cache</span><span class="mv-val">Map { ... }</span><span class="mv-type">module</span></div>
+          <div class="mv" id="mv-secret"><span class="mv-name" style="color:var(--module)">SECRET</span><span class="mv-val">"abc123"</span><span class="mv-type">module</span></div>
+        </div>
+      </div>
+
+      <div class="mem-zone" id="z-stack">
+        <div class="mz-hdr">
+          <div class="mz-dot" style="background:var(--stack)"></div>
+          <span style="color:var(--stack)">Stack frame</span>
+          <span style="margin-left:auto;font-size:7px;color:var(--dim)">this call only</span>
+        </div>
+        <div class="mz-body" id="stack-body">
+          <div style="font-size:8px;color:var(--dim)">empty — fn not called yet</div>
+        </div>
+      </div>
+
+      <div class="mem-zone" id="z-heap">
+        <div class="mz-hdr">
+          <div class="mz-dot" style="background:var(--heap)"></div>
+          <span style="color:var(--heap)">Heap</span>
+          <span style="margin-left:auto;font-size:7px;color:var(--dim)">objects live here</span>
+        </div>
+        <div class="mz-body" id="heap-body">
+          <div style="font-size:8px;color:var(--dim)">empty</div>
+        </div>
+      </div>
+
+      <div class="mem-zone" id="z-dur">
+        <div class="mz-hdr">
+          <div class="mz-dot" style="background:var(--durable)"></div>
+          <span style="color:var(--durable)">Durable (DB)</span>
+          <span style="margin-left:auto;font-size:7px;color:var(--dim)">survives restarts</span>
+        </div>
+        <div class="mz-body" id="dur-body">
+          <div class="mv show" id="mv-db-row"><span class="mv-name" style="color:var(--durable)">users</span><span class="mv-val">{ id:123, name:"Old" }</span><span class="mv-type">disk</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 3: THREE QUESTIONS ══ -->
+<div class="sec" id="tab-questions">
+<div class="questions">
+
+  <div class="q-card">
+    <div class="q-hdr">
+      <div class="q-num" style="color:var(--module)">1</div>
+      <div>
+        <div class="q-title">WHERE did this value come from?</div>
+        <div class="q-sub">the source question — tells you the room</div>
+      </div>
+    </div>
+    <div class="q-body">
+      <div class="row">
+        <div class="q-code"><span style="color:var(--module)">import</span> { db } from '..'
+process.env.KEY
+const cache = new Map()</div>
+        <div class="q-answer"><strong style="color:var(--module)">Module</strong> — defined at file level. Not passed in. Available to all functions. Created in Phase 1–2, instant to read.</div>
+      </div>
+      <div class="row">
+        <div class="q-code"><span style="color:var(--stack)">function</span> fn(id, data) {
+  const x = id * 2</div>
+        <div class="q-answer"><strong style="color:var(--stack)">Stack</strong> — passed as params or computed locally. Born when function is called. Dies when function returns.</div>
+      </div>
+      <div class="row">
+        <div class="q-code"><span style="color:var(--heap)">const</span> user = { name, age }
+const items = [1, 2, 3]</div>
+        <div class="q-answer"><strong style="color:var(--heap)">Heap</strong> — any object or array literal. Stack holds a pointer to it. The object itself lives on the heap.</div>
+      </div>
+      <div class="row">
+        <div class="q-code"><span style="color:var(--durable)">await</span> db.query(id)
+await fs.readFile(path)
+await redis.get(key)</div>
+        <div class="q-answer"><strong style="color:var(--durable)">Durable</strong> — fetched from outside the engine. Always async. The word <strong>await</strong> is the signal.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="q-card">
+    <div class="q-hdr">
+      <div class="q-num" style="color:var(--heap)">2</div>
+      <div>
+        <div class="q-title">What SHAPE is it?</div>
+        <div class="q-sub">tells you whether copying is safe</div>
+      </div>
+    </div>
+    <div class="q-body">
+      <div class="row">
+        <div class="q-code"><span style="color:var(--stack)">const</span> id   = 123
+const name = "Ang"
+const ok   = true</div>
+        <div class="q-answer"><strong style="color:var(--stack)">Primitive</strong> — number, string, boolean. Lives directly on stack. Copying it makes a real independent copy. Safe.</div>
+      </div>
+      <div class="row">
+        <div class="q-code"><span style="color:var(--heap)">const</span> user = { name }
+const copy = user
+copy.name = "Bob"
+<span style="color:var(--dim)">// user.name is also "Bob"!</span></div>
+        <div class="q-answer"><strong style="color:var(--heap)">Reference</strong> — object or array. Stack holds a pointer. Copying makes two pointers to the same object. Changing one changes both.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="q-card">
+    <div class="q-hdr">
+      <div class="q-num" style="color:var(--durable)">3</div>
+      <div>
+        <div class="q-title">Does it CHANGE?</div>
+        <div class="q-sub">tells you whether there are side effects</div>
+      </div>
+    </div>
+    <div class="q-body">
+      <div class="row">
+        <div class="q-code"><span style="color:var(--stack)">const</span> x = fn(y)
+<span style="color:var(--dim)">// read — x is new value
+// y unchanged</span></div>
+        <div class="q-answer"><strong style="color:var(--stack)">Read</strong> — value created, nothing mutated. const x = something is always a read into local memory.</div>
+      </div>
+      <div class="row">
+        <div class="q-code"><span style="color:var(--heap)">user</span>.name = "Ang"
+items.push(newItem)
+<span style="color:var(--dim)">// heap object mutated
+// everyone sharing it sees change</span></div>
+        <div class="q-answer"><strong style="color:var(--heap)">Mutation</strong> — heap object changed in place. Any other variable pointing to it sees the change immediately.</div>
+      </div>
+      <div class="row">
+        <div class="q-code"><span style="color:var(--durable)">await</span> db.update(user)
+await fs.writeFile(path, data)
+<span style="color:var(--dim)">// escapes to durable
+// this is Output</span></div>
+        <div class="q-answer"><strong style="color:var(--durable)">External write</strong> — value escapes the engine to durable storage. This is Output — it changes truth that survives beyond this process.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+</div>
+
+<script>
+// ── Tab switching ──
+function showTab(name) {
+  document.querySelectorAll('.sec').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ── Story steps ──
+let step = 0;
+
+const steps = [
+  {
+    lines: [],
+    zones: [],
+    module: ['mv-db','mv-cache','mv-secret'],
+    stack: '',
+    heap: '',
+    explain: `<strong>Before any function call</strong> — Module scope already exists. db, cache, and SECRET were loaded in Phase 1–2. They're just sitting there, available. No function has run yet. Stack is empty. Heap has nothing from this code yet.`,
+    cpStep: 'Phase 1–2 complete'
+  },
+  {
+    lines: ['cl3'],
+    zones: ['z-stack'],
+    stack: `<div class="mv show"><span class="mv-name" style="color:var(--stack)">id</span><span class="mv-val">123</span><span class="mv-type">primitive → stack</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">data</span><span class="mv-val">→ heap addr</span><span class="mv-type">reference</span></div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">data obj</span><span class="mv-val">{ name: "Ang" }</span><span class="mv-type">heap</span></div>`,
+    explain: `<strong>updateUser(123, { name: "Ang" }) called</strong> — Phase 4 begins. A stack frame is created. <span style="color:var(--stack)">id = 123</span> is a primitive — it lives directly on the stack. <span style="color:var(--stack)">data</span> is an object — the object goes on the heap, the stack holds a pointer to it.`,
+    cpStep: 'fn called — stack created'
+  },
+  {
+    lines: ['cl4'],
+    zones: ['z-stack','z-heap','z-dur'],
+    stack: `<div class="mv show"><span class="mv-name" style="color:var(--stack)">id</span><span class="mv-val">123</span><span class="mv-type">primitive</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">data</span><span class="mv-val">→ heap:0xA01</span><span class="mv-type">reference</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">user</span><span class="mv-val">→ heap:0xB01</span><span class="mv-type">reference</span></div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">0xA01 data</span><span class="mv-val">{ name: "Ang" }</span><span class="mv-type">heap</span></div>
+           <div class="mv show"><span class="mv-name" style="color:var(--heap)">0xB01 user</span><span class="mv-val">{ id:123, name:"Old" }</span><span class="mv-type">heap ← from DB</span></div>`,
+    explain: `<strong>await db.query(123)</strong> — this is a <span style="color:var(--durable)">durable read</span>. The engine leaves, asks the DB, waits (micro queue). When it resolves, the user object arrives on the <span style="color:var(--heap)">heap</span> at address 0xB01. The stack variable <span style="color:var(--stack)">user</span> holds a pointer to that address — not the object itself.`,
+    cpStep: 'await db.query — micro'
+  },
+  {
+    lines: ['cl5'],
+    zones: ['z-heap'],
+    stack: `<div class="mv show"><span class="mv-name" style="color:var(--stack)">id</span><span class="mv-val">123</span><span class="mv-type">primitive</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">data</span><span class="mv-val">→ heap:0xA01</span><span class="mv-type">reference</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">user</span><span class="mv-val">→ heap:0xB01</span><span class="mv-type">reference</span></div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">0xA01 data</span><span class="mv-val">{ name: "Ang" }</span><span class="mv-type">heap</span></div>
+           <div class="mv show" style="border:1px solid rgba(249,115,22,0.4);padding:4px 6px;border-radius:2px"><span class="mv-name" style="color:var(--heap)">0xB01 user</span><span class="mv-val">{ id:123, name:<span style="color:var(--gold)">"Ang"</span> }</span><span class="mv-type">MUTATED</span></div>`,
+    explain: `<strong>user.name = data.name</strong> — this is a <span style="color:var(--heap)">heap mutation</span>. The object at 0xB01 is changed in place. Nothing on the stack moved. The stack variable <span style="color:var(--stack)">user</span> still points to the same address — but the object at that address now has a new name. The stack didn't change. The heap did.`,
+    cpStep: 'heap mutation'
+  },
+  {
+    lines: ['cl6'],
+    zones: ['z-stack'],
+    stack: `<div class="mv show"><span class="mv-name" style="color:var(--stack)">id</span><span class="mv-val">123</span><span class="mv-type">primitive</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">data</span><span class="mv-val">→ heap:0xA01</span><span class="mv-type">reference</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">user</span><span class="mv-val">→ heap:0xB01</span><span class="mv-type">reference</span></div>
+            <div class="mv show" style="border:1px solid rgba(167,139,250,0.4);padding:4px 6px;border-radius:2px"><span class="mv-name" style="color:var(--gold)">copy</span><span class="mv-val">→ heap:0xB01 ← SAME</span><span class="mv-type">reference</span></div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">0xA01 data</span><span class="mv-val">{ name: "Ang" }</span></div>
+           <div class="mv show"><span class="mv-name" style="color:var(--heap)">0xB01 user/copy</span><span class="mv-val">{ id:123, name:"Ang" }</span><span class="mv-type">2 pointers!</span></div>`,
+    explain: `<strong>const copy = user</strong> — this looks like copying but it isn't. It copies the <em>pointer</em>, not the object. Now both <span style="color:var(--stack)">user</span> and <span style="color:var(--gold)">copy</span> point to 0xB01. If you change <span style="color:var(--gold)">copy</span>.name, <span style="color:var(--stack)">user</span>.name also changes — they're the same object seen from two names.`,
+    cpStep: 'pointer copied — not object'
+  },
+  {
+    lines: ['cl7'],
+    zones: ['z-dur'],
+    stack: `<div class="mv show"><span class="mv-name" style="color:var(--stack)">id</span><span class="mv-val">123</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">user</span><span class="mv-val">→ heap:0xB01</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">copy</span><span class="mv-val">→ heap:0xB01</span></div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">0xB01</span><span class="mv-val">{ id:123, name:"Ang" }</span></div>`,
+    dur: `<div class="mv show" style="border:1px solid rgba(74,222,128,0.4);padding:4px 6px;border-radius:2px"><span class="mv-name" style="color:var(--durable)">users row</span><span class="mv-val">{ id:123, name:<span style="color:var(--gold)">"Ang"</span> }</span><span class="mv-type">UPDATED</span></div>`,
+    explain: `<strong>await db.update(user)</strong> — the heap object escapes to <span style="color:var(--durable)">durable storage</span>. This is Output. The DB on disk is changed. If the process crashes after this line, the new name "Ang" survives — it's in durable truth now, not just heap memory.`,
+    cpStep: 'durable write — Output'
+  },
+  {
+    lines: ['cl8'],
+    zones: ['z-module'],
+    stack: `<div class="mv show"><span class="mv-name" style="color:var(--stack)">id</span><span class="mv-val">123</span></div>
+            <div class="mv show"><span class="mv-name" style="color:var(--stack)">user</span><span class="mv-val">→ heap:0xB01</span></div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">0xB01</span><span class="mv-val">{ id:123, name:"Ang" }</span></div>`,
+    module_note: `<div class="mv show" style="border:1px solid rgba(79,195,247,0.4);padding:4px 6px;border-radius:2px;margin-top:6px"><span class="mv-name" style="color:var(--gold)">cache</span><span class="mv-val">123 entry deleted</span><span class="mv-type">mutated</span></div>`,
+    explain: `<strong>cache.delete(id)</strong> — this mutates <span style="color:var(--module)">module-level memory</span>. Cache is not a stack variable — it was created at file level in Phase 2 and lives for the whole process. Deleting from it affects every future function call that checks this cache.`,
+    cpStep: 'module scope mutated'
+  },
+  {
+    lines: ['cl9'],
+    zones: ['z-heap'],
+    explain: `<strong>return user</strong> — the pointer to heap:0xB01 is handed back to the caller. The stack frame is about to be wiped — but the heap object survives because the caller now holds the address.`,
+    cpStep: 'return — pointer to caller'
+  },
+  {
+    lines: ['cl10'],
+    zones: [],
+    stack: `<div style="font-size:8px;color:var(--dim)">stack cleared — all locals gone</div>`,
+    heap: `<div class="mv show"><span class="mv-name" style="color:var(--heap)">0xB01</span><span class="mv-val">{ id:123, name:"Ang" }</span><span class="mv-type">← caller holds ref</span></div>`,
+    explain: `<strong>Function returns</strong> — the stack frame is wiped. id, user, copy, data — all the local variable names are gone. But the heap object at 0xB01 survives because the caller holds its address. The module scope (db, cache, SECRET) was never touched by the stack clearing — it persists unchanged.`,
+    cpStep: 'Phase 4 complete'
+  }
+];
+
+function renderStep() {
+  const s = steps[step];
+  document.getElementById('step-label').textContent = `step ${step} of ${steps.length-1}`;
+  document.getElementById('cp-step').textContent = s.cpStep || '—';
+
+  // Highlight code lines
+  document.querySelectorAll('.cl').forEach(el => {
+    el.className = 'cl';
+  });
+  if (s.lines) s.lines.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hl');
+  });
+
+  // Highlight zones
+  document.querySelectorAll('.mem-zone').forEach(el => {
+    el.className = 'mem-zone';
+  });
+  if (s.zones) s.zones.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('lit-' + id.replace('z-',''));
+  });
+
+  // Module items
+  if (step >= 0) {
+    ['mv-db','mv-cache','mv-secret'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('show');
+    });
+  }
+  if (s.module_note !== undefined) {
+    const mBody = document.querySelector('#z-module .mz-body');
+    const existing = mBody.querySelector('.module-note');
+    if (!existing) {
+      const div = document.createElement('div');
+      div.className = 'module-note';
+      div.innerHTML = s.module_note;
+      mBody.appendChild(div);
+    }
+  }
+
+  // Stack
+  if (s.stack !== undefined) {
+    document.getElementById('stack-body').innerHTML = s.stack;
+  }
+
+  // Heap
+  if (s.heap !== undefined) {
+    document.getElementById('heap-body').innerHTML = s.heap;
+  }
+
+  // Durable
+  if (s.dur !== undefined) {
+    document.getElementById('dur-body').innerHTML = s.dur;
+  }
+
+  // Explain
+  if (s.explain) {
+    const ex = document.getElementById('story-explain');
+    ex.innerHTML = s.explain;
+    const zoneColor = s.zones && s.zones[0] ? getZoneColor(s.zones[0]) : 'var(--border)';
+    ex.style.borderColor = zoneColor;
+  }
+}
+
+function getZoneColor(zoneId) {
+  const map = { 'z-module':'var(--module)', 'z-stack':'var(--stack)', 'z-heap':'var(--heap)', 'z-dur':'var(--durable)' };
+  return map[zoneId] || 'var(--border)';
+}
+
+function nextStep() {
+  if (step < steps.length-1) { step++; renderStep(); }
+}
+function prevStep() {
+  if (step > 0) { step--; renderStep(); }
+}
+function resetStory() {
+  step = 0;
+  document.getElementById('stack-body').innerHTML = '<div style="font-size:8px;color:var(--dim)">empty — fn not called yet</div>';
+  document.getElementById('heap-body').innerHTML = '<div style="font-size:8px;color:var(--dim)">empty</div>';
+  document.getElementById('dur-body').innerHTML = '<div class="mv show" id="mv-db-row"><span class="mv-name" style="color:var(--durable)">users</span><span class="mv-val">{ id:123, name:"Old" }</span><span class="mv-type">disk</span></div>';
+  document.querySelectorAll('.module-note').forEach(el => el.remove());
+  ['mv-db','mv-cache','mv-secret'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('show');
+  });
+  renderStep();
+}
+
+// Init
+renderStep();
+</script>
+</body>
+</html>
